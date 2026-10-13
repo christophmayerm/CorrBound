@@ -284,6 +284,7 @@ def compute_vDSB(
 ) -> tuple[DotProdStats, float]:
     """
     Compute value-based DSB (Degree Sequence Bound) with exact predicate.
+    Note that this is not used in the CorrBound paper. Only for testing purposes.
     """
     start_time = time.time()
     valid_combinations = get_subqueries(join_graph, num_tables, self_join)
@@ -320,6 +321,6 @@ def compute_vDSB(
             alias_list = [alias for alias, _ in alias_col_pairs]
             results.append((pool_id, alias_list, min_dot_product))
 
-    estimation_time = (time.time() - start_time) * 100000
+    estimation_time = (time.time() - start_time) * 1000
 
     return results, estimation_time

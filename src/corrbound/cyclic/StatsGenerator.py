@@ -60,19 +60,28 @@ class StatsGenerator:
     def compute_stats(self, dataset: str):
 
         self.statistics = {}
+        # per-phase wall-clock seconds (read by corrbound.cyclic.sm_precompute)
+        self.timings = {}
 
+        t0 = time.perf_counter()
         self.compute_unconstraint_stats(dataset)#
+        self.timings["unconstraint_s"] = time.perf_counter() - t0
 
+        t0 = time.perf_counter()
         self.compute_single_constraint_stats(dataset)
+        self.timings["single_constraint_s"] = time.perf_counter() - t0
 
         # For subgraph matching, we only need to compute double constraint stats
         # only time those!
         time_start = time.time()
         self.compute_double_constraint_stats(dataset)
         time_end = time.time()
+        self.timings["double_constraint_s"] = time_end - time_start
         print(f'Time taken to compute double constraint stats: {time_end-time_start}')
 
+        t0 = time.perf_counter()
         self.compute_constraint_vertex_stats(dataset)
+        self.timings["vertex_s"] = time.perf_counter() - t0
 
         # Create the statistics directory if it doesn't exist
         self.data_path.mkdir(parents=True, exist_ok=True)

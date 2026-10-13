@@ -1,0 +1,70 @@
+{
+ "ours": "results/reproduced/accuracy_acyclic/joblight/corrbound_s_joblight_r5_c4096.csv",
+ "paper": "results/paper/accuracy_acyclic/joblight/corrbound_s_joblight_r5_c4096.csv",
+ "n_queries": 70,
+ "abs_log2_diff_vs_paper": {
+  "q0": 0.0,
+  "q25": 0.09119522305213046,
+  "q50": 0.40881285567510517,
+  "q75": 0.6326581999073042,
+  "q90": 1.2845070183426217,
+  "q100": 3.831165165085359,
+  "max": 3.831165165085359,
+  "n_gt_1e-9": 65,
+  "n_gt_0.1": 52,
+  "n_gt_1": 10
+ },
+ "estimation_error_ours": {
+  "q0": 0.07793225176178346,
+  "q25": 0.9074099291586167,
+  "q50": 1.7529598823934376,
+  "q75": 3.48244209839753,
+  "q90": 17.512937676215007,
+  "q100": 2697.755595895387
+ },
+ "estimation_error_paper": {
+  "q0": 0.21240708140779058,
+  "q25": 0.9406560656938969,
+  "q50": 1.6713986956373323,
+  "q75": 4.359123373232206,
+  "q90": 33.16631588164447,
+  "q100": 2812.1044843163572
+ },
+ "n_below_true_ours": 20,
+ "n_below_true_paper": 18,
+ "median_error_ratio_ours_over_paper": 1.0487981634597392,
+ "median_within_paper_iqr": true,
+ "gip_mean_ms": {
+  "ours_kernel_best_of_n": 0.5162377708724567,
+  "n_best": 10,
+  "implementation": "NumPy batch kernel (benchmarks/experiments/accuracy_acyclic.py _sketch_kernel), single thread",
+  "python_torch_best_of_repeats": 1.1258738381522042,
+  "python_torch_first_run": 1.7671857561383928,
+  "paper": 1.9,
+  "loadavg": {
+   "start": [
+    1.53,
+    1.86,
+    2.47
+   ],
+   "end": [
+    1.48,
+    1.84,
+    2.46
+   ]
+  }
+ },
+ "precompute_seconds": {
+  "ours": 85.61755228042603,
+  "paper": 64.1,
+  "loadavg": [
+   14.94,
+   12.97,
+   11.17
+  ]
+ },
+ "space_mib": {
+  "ours": 57.24030113220215,
+  "paper": 57.24
+ }
+}

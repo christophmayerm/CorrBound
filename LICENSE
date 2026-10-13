@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2025
+Copyright (c) 2025-2026 Christoph Mayer, Haozhe Zhang, Mahmoud Abo Khamis, Kyle Deeds, Dan Olteanu, Dan Suciu
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +19,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---------------------------------------------------------------------------
+Scope: this license covers the files of this repository except third-party code and data, which keep
+their own licenses (THIRD_PARTY_NOTICES.md). In particular, the classes SignHash and BinHash in
+src/corrbound/sketches/hash_functions.py are adapted from fast-multi-join-sketch (UC Irvine) and are
+under its non-commercial license, src/corrbound/sketches/LICENSE-fast-multi-join-sketch.

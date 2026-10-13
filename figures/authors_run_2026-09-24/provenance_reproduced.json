@@ -1,0 +1,547 @@
+{
+ "source": "reproduced",
+ "created": "2026-09-24T16:02:44",
+ "results_dir": "results/authors_run_2026-09-24",
+ "paper_dir": "results/paper",
+ "out_dir": "figures/authors_run_2026-09-24",
+ "written": {
+  "fig1": [
+   "figures/authors_run_2026-09-24/fig1_accuracy_acyclic.pdf",
+   "figures/authors_run_2026-09-24/fig1_accuracy_acyclic.png"
+  ],
+  "fig2": [
+   "figures/authors_run_2026-09-24/fig2_accuracy_cyclic.pdf",
+   "figures/authors_run_2026-09-24/fig2_accuracy_cyclic.png"
+  ],
+  "fig3": [
+   "figures/authors_run_2026-09-24/fig3_sketch_prefiltered.pdf",
+   "figures/authors_run_2026-09-24/fig3_sketch_prefiltered.png"
+  ],
+  "fig4": [
+   "figures/authors_run_2026-09-24/fig4_rank_sweep.pdf",
+   "figures/authors_run_2026-09-24/fig4_rank_sweep.png"
+  ],
+  "fig5": [
+   "figures/authors_run_2026-09-24/fig5_postgres_evaluation.pdf",
+   "figures/authors_run_2026-09-24/fig5_postgres_evaluation.png"
+  ]
+ },
+ "skipped": {},
+ "failed": {},
+ "inputs": [
+  {
+   "item": "fig1",
+   "what": "JOBlight TrueCard",
+   "file": "results/paper/accuracy_acyclic/joblight/truecardinality_joblight.csv",
+   "origin": "paper",
+   "n": 70
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight LpBound",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/lpbound_joblight.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight SafeBound",
+   "file": "results/paper/accuracy_acyclic/joblight/safebound_joblight.csv",
+   "origin": "paper",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight CorrBound-d",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/corrbound_d_joblight_R250000.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight CorrBound-s",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/corrbound_s_joblight_r5_c4096.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight CorrBound-e",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/corrbound_e_joblight.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight UCISketch",
+   "file": "results/paper/accuracy_acyclic/joblight/ucisketch_joblight_r5_c100000.csv",
+   "origin": "paper",
+   "n": 70,
+   "n_expected": 70,
+   "note": "negative estimates -> 1"
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight Postgres",
+   "file": "results/paper/accuracy_acyclic/joblight/postgres_joblight.csv",
+   "origin": "paper",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight DBX",
+   "file": "results/paper/accuracy_acyclic/joblight/dbx_joblight.csv",
+   "origin": "paper",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight DuckDB",
+   "file": "results/paper/accuracy_acyclic/joblight/duckdb_joblight.csv",
+   "origin": "paper",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight FactorJoin",
+   "file": "results/paper/accuracy_acyclic/joblight/factorjoin_joblight.csv",
+   "origin": "paper",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight BayesCard",
+   "file": "results/paper/accuracy_acyclic/joblight/bayescard_joblight.csv",
+   "origin": "paper",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "JOBlight DeepDB",
+   "file": "results/paper/accuracy_acyclic/joblight/deepdb_joblight.csv",
+   "origin": "paper",
+   "n": 70,
+   "n_expected": 70,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "STATS TrueCard",
+   "file": "results/paper/accuracy_acyclic/stats/truecardinality_stats.csv",
+   "origin": "paper",
+   "n": 146
+  },
+  {
+   "item": "fig1",
+   "what": "STATS LpBound",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/stats/lpbound_stats.csv",
+   "origin": "reproduced",
+   "n": 146,
+   "n_expected": 146,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "STATS SafeBound",
+   "file": "results/paper/accuracy_acyclic/stats/safebound_stats.csv",
+   "origin": "paper",
+   "n": 146,
+   "n_expected": 146,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "STATS CorrBound-d",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/stats/corrbound_d_stats_R15000.csv",
+   "origin": "reproduced",
+   "n": 146,
+   "n_expected": 146,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "STATS CorrBound-s",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/stats/corrbound_s_stats_r5_c512.csv",
+   "origin": "reproduced",
+   "n": 146,
+   "n_expected": 146,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "STATS CorrBound-e",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/stats/corrbound_e_stats.csv",
+   "origin": "reproduced",
+   "n": 146,
+   "n_expected": 146,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "STATS UCISketch",
+   "file": "results/paper/accuracy_acyclic/stats/ucisketch_stats_r5_c100000.csv",
+   "origin": "paper",
+   "n": 146,
+   "n_expected": 146,
+   "note": "negative estimates -> 1"
+  },
+  {
+   "item": "fig1",
+   "what": "STATS Postgres",
+   "file": "results/paper/accuracy_acyclic/stats/postgres_stats.csv",
+   "origin": "paper",
+   "n": 146,
+   "n_expected": 146,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "STATS DBX",
+   "file": "results/paper/accuracy_acyclic/stats/dbx_stats.csv",
+   "origin": "paper",
+   "n": 146,
+   "n_expected": 146,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "STATS DuckDB",
+   "file": "results/paper/accuracy_acyclic/stats/duckdb_stats.csv",
+   "origin": "paper",
+   "n": 146,
+   "n_expected": 146,
+   "note": null
+  },
+  {
+   "item": "fig1",
+   "what": "STATS FactorJoin",
+   "file": "results/paper/accuracy_acyclic/stats/factorjoin_stats.csv",
+   "origin": "paper",
+   "n": 146,
+   "n_expected": 146,
+   "note": null
+  },
+  {
+   "item": "fig2",
+   "what": "SM TrueCard",
+   "file": "results/paper/accuracy_cyclic/truecardinality_dblp.csv",
+   "origin": "paper",
+   "n": 400
+  },
+  {
+   "item": "fig2",
+   "what": "SM CorrBound-e",
+   "file": "results/authors_run_2026-09-24/accuracy_cyclic/corrbound_e_dblp.csv",
+   "origin": "reproduced",
+   "n": 400,
+   "n_expected": 400
+  },
+  {
+   "item": "fig2",
+   "what": "SM LpBound",
+   "file": "results/authors_run_2026-09-24/accuracy_cyclic/lpbound_dblp.csv",
+   "origin": "reproduced",
+   "n": 400,
+   "n_expected": 400
+  },
+  {
+   "item": "fig2",
+   "what": "SM DBX",
+   "file": "results/paper/accuracy_cyclic/dbx_dblp.csv",
+   "origin": "paper",
+   "n": 400,
+   "n_expected": 400
+  },
+  {
+   "item": "fig2",
+   "what": "SM DuckDB",
+   "file": "results/paper/accuracy_cyclic/duckdb_dblp.csv",
+   "origin": "paper",
+   "n": 400,
+   "n_expected": 400
+  },
+  {
+   "item": "fig2",
+   "what": "SM Postgres",
+   "file": "results/paper/accuracy_cyclic/postgres_dblp.csv",
+   "origin": "paper",
+   "n": 400,
+   "n_expected": 400
+  },
+  {
+   "item": "fig3",
+   "what": "STATS TrueCard",
+   "file": "results/paper/accuracy_acyclic/stats/truecardinality_stats.csv",
+   "origin": "paper",
+   "n": 146
+  },
+  {
+   "item": "fig3",
+   "what": "CorrBound-s (5x10k)",
+   "file": "results/authors_run_2026-09-24/sketch_prefiltered/stats/corrbound_s_stats_r5_c10000.csv",
+   "origin": "reproduced",
+   "n": 146,
+   "n_expected": 146,
+   "note": null
+  },
+  {
+   "item": "fig3",
+   "what": "UCISketch (5x10k)",
+   "file": "results/paper/sketch_prefiltered/stats/ucisketch_stats_r5_c10000.csv",
+   "origin": "paper",
+   "n": 146,
+   "n_expected": 146,
+   "note": "negative estimates -> 1"
+  },
+  {
+   "item": "fig3",
+   "what": "UCISketch (5x100k)",
+   "file": "results/paper/sketch_prefiltered/stats/ucisketch_stats_r5_c100000.csv",
+   "origin": "paper",
+   "n": 146,
+   "n_expected": 146,
+   "note": "negative estimates -> 1"
+  },
+  {
+   "item": "fig3",
+   "what": "UCISketch (5x1M)",
+   "file": "results/paper/sketch_prefiltered/stats/ucisketch_stats_r5_c1000000.csv",
+   "origin": "paper",
+   "n": 146,
+   "n_expected": 146,
+   "note": "negative estimates -> 1"
+  },
+  {
+   "item": "fig4",
+   "what": "JOBlight TrueCard",
+   "file": "results/paper/accuracy_acyclic/joblight/truecardinality_joblight.csv",
+   "origin": "paper",
+   "n": 70
+  },
+  {
+   "item": "fig4",
+   "what": "CorrBound-d R=50000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/corrbound_d_joblight_R50000.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": "errors floored at 1 for the plot"
+  },
+  {
+   "item": "fig4",
+   "what": "GIP time R=50000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/gip_time_corrbound_d_joblight_R50000.json",
+   "origin": "reproduced",
+   "note": "mean_ms=0.126"
+  },
+  {
+   "item": "fig4",
+   "what": "space R=50000",
+   "file": "results/authors_run_2026-09-24/precompute/joblight/sizes.json",
+   "origin": "reproduced",
+   "note": "69.41 MiB"
+  },
+  {
+   "item": "fig4",
+   "what": "CorrBound-d R=100000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/corrbound_d_joblight_R100000.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": "errors floored at 1 for the plot"
+  },
+  {
+   "item": "fig4",
+   "what": "GIP time R=100000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/gip_time_corrbound_d_joblight_R100000.json",
+   "origin": "reproduced",
+   "note": "mean_ms=0.238"
+  },
+  {
+   "item": "fig4",
+   "what": "space R=100000",
+   "file": "results/authors_run_2026-09-24/precompute/joblight/sizes.json",
+   "origin": "reproduced",
+   "note": "87.21 MiB"
+  },
+  {
+   "item": "fig4",
+   "what": "CorrBound-d R=250000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/corrbound_d_joblight_R250000.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": "errors floored at 1 for the plot"
+  },
+  {
+   "item": "fig4",
+   "what": "GIP time R=250000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/gip_time_corrbound_d_joblight_R250000.json",
+   "origin": "reproduced",
+   "note": "mean_ms=0.536"
+  },
+  {
+   "item": "fig4",
+   "what": "space R=250000",
+   "file": "results/authors_run_2026-09-24/precompute/joblight/sizes.json",
+   "origin": "reproduced",
+   "note": "132.33 MiB"
+  },
+  {
+   "item": "fig4",
+   "what": "CorrBound-d R=500000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/corrbound_d_joblight_R500000.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": "errors floored at 1 for the plot"
+  },
+  {
+   "item": "fig4",
+   "what": "GIP time R=500000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/gip_time_corrbound_d_joblight_R500000.json",
+   "origin": "reproduced",
+   "note": "mean_ms=1.090"
+  },
+  {
+   "item": "fig4",
+   "what": "space R=500000",
+   "file": "results/authors_run_2026-09-24/precompute/joblight/sizes.json",
+   "origin": "reproduced",
+   "note": "196.68 MiB"
+  },
+  {
+   "item": "fig4",
+   "what": "CorrBound-d R=750000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/corrbound_d_joblight_R750000.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": "errors floored at 1 for the plot"
+  },
+  {
+   "item": "fig4",
+   "what": "GIP time R=750000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/gip_time_corrbound_d_joblight_R750000.json",
+   "origin": "reproduced",
+   "note": "mean_ms=1.700"
+  },
+  {
+   "item": "fig4",
+   "what": "space R=750000",
+   "file": "results/authors_run_2026-09-24/precompute/joblight/sizes.json",
+   "origin": "reproduced",
+   "note": "254.47 MiB"
+  },
+  {
+   "item": "fig4",
+   "what": "CorrBound-d R=1000000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/corrbound_d_joblight_R1000000.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": "errors floored at 1 for the plot"
+  },
+  {
+   "item": "fig4",
+   "what": "GIP time R=1000000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/gip_time_corrbound_d_joblight_R1000000.json",
+   "origin": "reproduced",
+   "note": "mean_ms=2.279"
+  },
+  {
+   "item": "fig4",
+   "what": "space R=1000000",
+   "file": "results/authors_run_2026-09-24/precompute/joblight/sizes.json",
+   "origin": "reproduced",
+   "note": "308.14 MiB"
+  },
+  {
+   "item": "fig4",
+   "what": "CorrBound-d R=9000000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/corrbound_d_joblight_R9000000.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70,
+   "note": "errors floored at 1 for the plot"
+  },
+  {
+   "item": "fig4",
+   "what": "GIP time R=9000000",
+   "file": "results/authors_run_2026-09-24/accuracy_acyclic/joblight/gip_time_corrbound_d_joblight_R9000000.json",
+   "origin": "reproduced",
+   "note": "mean_ms=5.630"
+  },
+  {
+   "item": "fig4",
+   "what": "space R=9000000",
+   "file": "results/authors_run_2026-09-24/precompute/joblight/sizes.json",
+   "origin": "reproduced",
+   "note": "555.51 MiB"
+  },
+  {
+   "item": "fig5",
+   "what": "Postgres run info",
+   "file": "results/authors_run_2026-09-24/evaluation_time/joblight/evaluation_run_info.json",
+   "origin": "reproduced",
+   "note": "PostgreSQL 18.3, parallel=on, workers/gather=2"
+  },
+  {
+   "item": "fig5",
+   "what": "eval time TrueCard",
+   "file": "results/authors_run_2026-09-24/evaluation_time/joblight/truecardinality_evaluation_time.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70
+  },
+  {
+   "item": "fig5",
+   "what": "eval time CorrBound-d",
+   "file": "results/authors_run_2026-09-24/evaluation_time/joblight/corrbound_d_evaluation_time.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70
+  },
+  {
+   "item": "fig5",
+   "what": "eval time LpBound",
+   "file": "results/authors_run_2026-09-24/evaluation_time/joblight/lpbound_evaluation_time.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70
+  },
+  {
+   "item": "fig5",
+   "what": "eval time Postgres",
+   "file": "results/authors_run_2026-09-24/evaluation_time/joblight/postgres_evaluation_time.csv",
+   "origin": "reproduced",
+   "n": 70,
+   "n_expected": 70
+  }
+ ],
+ "origin_legend": {
+  "reproduced": "read from --results-dir",
+  "paper-fallback": "missing in --results-dir, read from results/paper instead",
+  "paper": "shipped paper result (source=paper, or competitor / ground truth that is never re-run)"
+ }
+}

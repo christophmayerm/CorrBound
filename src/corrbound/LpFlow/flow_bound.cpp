@@ -6,6 +6,7 @@
 //
 // The ENTRY POINT to this file is the `flow_bound()` function below.
 /******************************************************************************************/
+#include <cstdlib>
 #include <iostream>
 #include <vector>
 #include <set>
@@ -1019,13 +1020,18 @@ double flow_bound(
     int solve_time = std::chrono::duration_cast<std::chrono::nanoseconds>(
         end_solve - begin_solve).count();
     
-    // write runtimes to log file, append to existing file
-    ofstream log_file;
-    log_file.open("log.txt", ios_base::app);
-    // write in 10**6 precision 
-    
-    log_file << fixed << setprecision(12)
-         << build_time << "," << solve_time << "," << sol << endl;
+    // write runtimes to log file, append to existing file.
+    // CorrBound reproducibility: the original code always appended to ./log.txt
+    // in the current working directory; now only done when the environment
+    // variable CORRBOUND_FLOW_LOG names a log file.
+    const char* flow_log_path = std::getenv("CORRBOUND_FLOW_LOG");
+    if (flow_log_path != nullptr && flow_log_path[0] != '\0') {
+        ofstream log_file;
+        log_file.open(flow_log_path, ios_base::app);
+        // write in 10**6 precision
+        log_file << fixed << setprecision(12)
+             << build_time << "," << solve_time << "," << sol << endl;
+    }
 
 
     return sol;

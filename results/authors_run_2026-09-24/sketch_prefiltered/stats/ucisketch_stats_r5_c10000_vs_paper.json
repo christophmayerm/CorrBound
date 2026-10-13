@@ -1,0 +1,37 @@
+{
+ "ours": "results/reproduced/sketch_prefiltered/stats/ucisketch_stats_r5_c10000.csv",
+ "paper": "results/paper/sketch_prefiltered/stats/ucisketch_stats_r5_c10000.csv",
+ "n_queries": 146,
+ "abs_log2_diff_vs_paper": {
+  "q0": 0.0,
+  "q25": 0.0,
+  "q50": 0.0,
+  "q75": 0.0,
+  "q90": 0.0,
+  "q100": 0.0,
+  "max": 0.0,
+  "n_gt_1e-9": 0,
+  "n_gt_0.1": 0,
+  "n_gt_1": 0
+ },
+ "estimation_error_ours": {
+  "q0": 5.6024813259815204e-11,
+  "q25": 2.070669444798464e-05,
+  "q50": 1.0271916106266983,
+  "q75": 9.522227445506097,
+  "q90": 188.76870678901432,
+  "q100": 15345704.28125
+ },
+ "estimation_error_paper": {
+  "q0": 5.6024813259815204e-11,
+  "q25": 2.070669444798464e-05,
+  "q50": 1.0271916106266983,
+  "q75": 9.522227445506097,
+  "q90": 188.76870678901432,
+  "q100": 15345704.28125
+ },
+ "n_below_true_ours": 69,
+ "n_below_true_paper": 69,
+ "median_error_ratio_ours_over_paper": 1.0,
+ "median_within_paper_iqr": true
+}

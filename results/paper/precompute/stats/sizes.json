@@ -1,0 +1,81 @@
+{
+ "note": "sizes of the tensor pickles in the authors' repositories. mb = 1e6 bytes, mib = 2^20 bytes. corrbound_d_total = k-way pickle + two-way (SVD) pickle of the LpBound repo. paper_reported_mb = the numbers printed in the paper (MB = 2^20 bytes), see docs/PAPER_RESULTS_MANIFEST.md.",
+ "two_way_svd": {
+  "file": "dict_vectors_two_way_join_stats.pkl",
+  "bytes": 45296569,
+  "mb": 45.3,
+  "mib": 43.2
+ },
+ "two_way_svd_coreset_bound": {
+  "file": "dict_vectors_two_way_join_stats.pkl",
+  "bytes": 56716130,
+  "mb": 56.72,
+  "mib": 54.09
+ },
+ "k_way": {
+  "5000": {
+   "file": "dict_vectors_k_way_join_stats_5000.pkl",
+   "bytes": 19638298,
+   "mb": 19.64,
+   "mib": 18.73
+  },
+  "10000": {
+   "file": "dict_vectors_k_way_join_stats_10000.pkl",
+   "bytes": 32451152,
+   "mb": 32.45,
+   "mib": 30.95
+  },
+  "15000": {
+   "file": "dict_vectors_k_way_join_stats_15000.pkl",
+   "bytes": 44401078,
+   "mb": 44.4,
+   "mib": 42.34
+  },
+  "20000": {
+   "file": "dict_vectors_k_way_join_stats_20000.pkl",
+   "bytes": 54549437,
+   "mb": 54.55,
+   "mib": 52.02
+  },
+  "25000": {
+   "file": "dict_vectors_k_way_join_stats_25000.pkl",
+   "bytes": 62434079,
+   "mb": 62.43,
+   "mib": 59.54
+  },
+  "30000": {
+   "file": "dict_vectors_k_way_join_stats_30000.pkl",
+   "bytes": 67983161,
+   "mb": 67.98,
+   "mib": 64.83
+  },
+  "9000000": {
+   "file": "dict_vectors_k_way_join_stats_9000000.pkl",
+   "bytes": 156890250,
+   "mb": 156.89,
+   "mib": 149.62
+  }
+ },
+ "corrbound_d_total_mb": {
+  "5000": 64.93,
+  "10000": 77.75,
+  "15000": 89.7,
+  "20000": 99.85,
+  "25000": 107.73,
+  "30000": 113.28,
+  "9000000": 202.19
+ },
+ "corrbound_d_total_mib": {
+  "5000": 61.93,
+  "10000": 74.15,
+  "15000": 85.54,
+  "20000": 95.22,
+  "25000": 102.74,
+  "30000": 108.03,
+  "9000000": 192.82
+ },
+ "paper_reported_mb": {
+  "15000": 85.48,
+  "9000000": 155.72
+ }
+}

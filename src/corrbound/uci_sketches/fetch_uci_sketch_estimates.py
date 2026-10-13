@@ -1,4 +1,6 @@
 import re
+from functools import lru_cache
+
 from corrbound.acyclic.join_graph.join_graph import JoinGraph
 from corrbound.utils.types import DotProdStats
 
@@ -41,6 +43,37 @@ def get_pool_ids_from_join_graph(aliases: list[str], join_graph: JoinGraph) -> l
     return pool_ids
 
 
+@lru_cache(maxsize=None)
+def _load_sub_queries(benchmark_name: str) -> list[tuple[int, str]]:
+    """(1-based query id, sub-query SQL) for every connected sub-query, in the order used by the
+    UCISketch sub-query estimates (row i of the list <-> "<bench>_sub-<i+1>" in the precomputed CSVs).
+
+    Reads the paper-era file output/workloads/<bench>/sub_plan_queries/<bench>_sub_queries.sql
+    ("SQL||0-based query id" per line) if present, otherwise the shipped workload
+    benchmarks/workloads/<bench>/<bench>_subqueries.csv (QueryID|Tables|SQL). Both list the same
+    sub-queries in the same order (verified for all 696 JOBlight and 2577 STATS sub-queries).
+    """
+    sql_file = CorrBoundPaths.OUTPUT_DIR / "workloads" / benchmark_name / "sub_plan_queries" / f"{benchmark_name}_sub_queries.sql"
+    if sql_file.exists():
+        out: list[tuple[int, str]] = []
+        with open(sql_file, "r") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                parts = line.strip().split("||")
+                assert len(parts) == 2
+                out.append((int(parts[1]) + 1, parts[0]))
+        return out
+    csv_file = CorrBoundPaths.WORKLOADS_DIR / benchmark_name / f"{benchmark_name}_subqueries.csv"
+    df = pd.read_csv(csv_file, sep="|")
+    return [(int(q), str(sql)) for q, sql in zip(df["QueryID"], df["SQL"])]
+
+
+@lru_cache(maxsize=None)
+def _load_uci_sketch_csv(file_name: str) -> pd.DataFrame:
+    return pd.read_csv(CorrBoundPaths.OUTPUT_DIR / "uci_sketches_precomputed" / file_name)
+
+
 def fetch_uci_sketch_estimates(
     benchmark_name: str, query_id: int, join_graph: JoinGraph, bin_number: int, num_relations: int
 ) -> tuple[DotProdStats, float]:
@@ -53,27 +86,11 @@ def fetch_uci_sketch_estimates(
     """
     # 1. find the subquery sqls for the given query
     # read this from the workloads dir
-    workloads_dir = (
-        CorrBoundPaths.OUTPUT_DIR
-        / "workloads"
-        / benchmark_name
-        / "sub_plan_queries"
-        / f"{benchmark_name}_sub_queries.sql"
-    )
-
-    relevant_sub_queries: list[tuple[int, str]] = []
-    with open(workloads_dir, "r") as f:
-        sub_query_id = 0
-        for line in f:
-            sub_query_id += 1
-            parts = line.strip().split("||")
-            assert len(parts) == 2
-            query, this_query_id = parts
-            if int(this_query_id) == query_id - 1:
-                relevant_sub_queries.append((sub_query_id, query))
-            else:  # not matching the query_id
-                if len(relevant_sub_queries) > 1:
-                    break
+    relevant_sub_queries: list[tuple[int, str]] = [
+        (sub_query_id, sql)
+        for sub_query_id, (this_query_id, sql) in enumerate(_load_sub_queries(benchmark_name), start=1)
+        if this_query_id == query_id
+    ]
 
     # 2. for each subquery sql, get all the aliases
     # get their pool_ids from the join_graph
@@ -115,12 +132,7 @@ def fetch_uci_sketch_estimates(
         benchmark_map = {"joblight": "job_light_sub", "stats": "stats_sub"}
         # from the precomputed uci_sketch_estimates dir
         subquery_id = f"{benchmark_map[benchmark_name]}-{subquery_id}"
-        uci_sketch_estimates_dir = (
-            CorrBoundPaths.OUTPUT_DIR
-            / "uci_sketches_precomputed"
-            / f"{benchmark_map[benchmark_name]}_bin_{bin_number}_medians_5.csv"
-        )
-        uci_sketch_estimates_df = pd.read_csv(uci_sketch_estimates_dir)
+        uci_sketch_estimates_df = _load_uci_sketch_csv(f"{benchmark_map[benchmark_name]}_bin_{bin_number}_medians_5.csv")
         # print(
         #     f"uci_sketch_estimates_dir: {uci_sketch_estimates_dir}, subquery_id: {subquery_id}, bin_number: {bin_number}"
         # )
@@ -145,5 +157,4 @@ def fetch_uci_sketch_estimates(
 
     # print(f"dot_prod_stats: {dot_prod_stats}")
 
-    # For now, return an empty list to satisfy type checking
     return dot_prod_stats, estimation_time

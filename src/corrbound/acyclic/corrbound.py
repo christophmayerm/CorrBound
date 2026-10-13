@@ -17,7 +17,7 @@ from corrbound.config.paths import CorrBoundPaths
 from corrbound.duckdb_adapter.duckdb_manager import DatabaseManager
 from corrbound.join_corr.join_corr_stats_generator import create_join_corr_norms
 from corrbound.join_corr.sql_corr_norms_fetcher import fetch_corr_norms
-from corrbound.sketches.sketch_stats_generator import generate_sketch_stats
+# NOTE: corrbound.sketches (needs torch) is imported lazily, only when CORRBOUND_MODE=sketches
 
 try:
     if os.environ.get("CORRBOUND_MODE") is not None:
@@ -161,6 +161,8 @@ def build_corrbound_statistics(config: CorrBoundConfig, recompute_corrbound_stat
     # add sketch stats
     if os.environ.get("CORRBOUND_MODE") == "sketches":
         if config.sketch_stats_enabled:
+            from corrbound.sketches.sketch_stats_generator import generate_sketch_stats
+
             _times_dict = generate_sketch_stats(config)
             # extend the times_dict with the _times_dict
             times_dict.update(_times_dict)

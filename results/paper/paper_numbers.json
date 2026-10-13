@@ -1,0 +1,254 @@
+{
+ "source": "CorrBound (PACMMOD Vol. 4 No. 1 (SIGMOD 2026), Article 19), transcribed by hand from the PDF",
+ "labels": {
+  "lpbound": "LpBound",
+  "safebound": "SafeBound",
+  "corrbound_d": "CorrBound-d",
+  "corrbound_s": "CorrBound-s",
+  "corrbound_e": "CorrBound-e",
+  "ucisketch": "UCISketch",
+  "factorjoin": "FactorJoin",
+  "bayescard": "BayesCard",
+  "deepdb": "DeepDB"
+ },
+ "table1_estimation_time_ms": {
+  "caption": "Wall-clock ms to estimate a query and all its connected subqueries, averaged over queries. CorrBound variants: gip + lp. null = unavailable/unsupported.",
+  "lpbound": {
+   "joblight": 1.5,
+   "stats": 1.6
+  },
+  "safebound": {
+   "joblight": 13.0,
+   "stats": 5.6
+  },
+  "corrbound_d": {
+   "joblight": {
+    "gip": 8.48,
+    "lp": 0.74
+   },
+   "stats": {
+    "gip": 3.57,
+    "lp": 0.96
+   }
+  },
+  "corrbound_s": {
+   "joblight": {
+    "gip": 1.9,
+    "lp": 0.74
+   },
+   "stats": {
+    "gip": 1.08,
+    "lp": 0.94
+   }
+  },
+  "corrbound_e": {
+   "joblight": {
+    "gip": 59.13,
+    "lp": 0.75
+   },
+   "stats": {
+    "gip": 5.97,
+    "lp": 0.96
+   }
+  },
+  "ucisketch": {
+   "joblight": 602.7,
+   "stats": 54.47
+  },
+  "factorjoin": {
+   "joblight": 166.5,
+   "stats": 626
+  },
+  "bayescard": {
+   "joblight": 21.7,
+   "stats": null
+  },
+  "deepdb": {
+   "joblight": 28.6,
+   "stats": null
+  }
+ },
+ "table2_precompute": {
+  "caption": "Precompute time (s) and extra space (MB). CorrBound-d: rank 250k (15k); CorrBound-s: 5x4096 (5x512) for JOBlight (STATS). null = unsupported.",
+  "lpbound": {
+   "joblight": [
+    12.88,
+    1.25
+   ],
+   "stats": [
+    27.84,
+    4.76
+   ],
+   "sm": [
+    10.74,
+    0.34
+   ]
+  },
+  "safebound": {
+   "joblight": [
+    162.09,
+    1.75
+   ],
+   "stats": [
+    32.04,
+    5.94
+   ],
+   "sm": null
+  },
+  "corrbound_d": {
+   "joblight": [
+    155.71,
+    132.33
+   ],
+   "stats": [
+    24.81,
+    85.48
+   ],
+   "sm": [
+    19.73,
+    7.28
+   ]
+  },
+  "corrbound_s": {
+   "joblight": [
+    64.1,
+    57.24
+   ],
+   "stats": [
+    90.38,
+    71.41
+   ],
+   "sm": [
+    19.73,
+    7.28
+   ]
+  },
+  "corrbound_e": {
+   "joblight": [
+    122.69,
+    555.5
+   ],
+   "stats": [
+    19.98,
+    155.72
+   ],
+   "sm": [
+    19.73,
+    7.28
+   ]
+  },
+  "ucisketch": {
+   "joblight": [
+    0,
+    0
+   ],
+   "stats": [
+    0,
+    0
+   ],
+   "sm": null
+  },
+  "factorjoin": {
+   "joblight": [
+    4990.9,
+    22.8
+   ],
+   "stats": [
+    360.92,
+    8.2
+   ],
+   "sm": null
+  },
+  "bayescard": {
+   "joblight": [
+    493.36,
+    1.6
+   ],
+   "stats": null,
+   "sm": null
+  },
+  "deepdb": {
+   "joblight": [
+    1191.2,
+    34.0
+   ],
+   "stats": null,
+   "sm": null
+  },
+  "value_order": [
+   "time_s",
+   "space_mb"
+  ]
+ },
+ "fig4_joblight_rank_sweep": [
+  {
+   "R": 50000,
+   "retained_pct": 1.98,
+   "space_mb": 66.41,
+   "gip_ms": 3.2
+  },
+  {
+   "R": 100000,
+   "retained_pct": 3.96,
+   "space_mb": 87.21,
+   "gip_ms": 4.57
+  },
+  {
+   "R": 250000,
+   "retained_pct": 9.89,
+   "space_mb": 132.33,
+   "gip_ms": 8.48
+  },
+  {
+   "R": 500000,
+   "retained_pct": 19.78,
+   "space_mb": 196.68,
+   "gip_ms": 14.57
+  },
+  {
+   "R": 750000,
+   "retained_pct": 29.66,
+   "space_mb": 254.46,
+   "gip_ms": 20.6
+  },
+  {
+   "R": 1000000,
+   "retained_pct": 39.55,
+   "space_mb": 308.14,
+   "gip_ms": 26.2
+  },
+  {
+   "R": 9000000,
+   "retained_pct": 100.0,
+   "space_mb": 555.5,
+   "gip_ms": 59.13
+  }
+ ],
+ "fig4_full_rank_joblight": 2528312,
+ "text_claims": {
+  "fig1_corrbound_e_joblight_median_error": 1.5,
+  "fig1_ucisketch_negative_estimates": {
+   "joblight": "4/70",
+   "stats": "27/146"
+  },
+  "fig3_stats_queries_per_num_relations": {
+   "2": 6,
+   "3": 32,
+   "4": 50,
+   "5": 28,
+   "6": 26,
+   "7": 4
+  },
+  "subqueries_per_query_range": {
+   "joblight": [
+    1,
+    26
+   ],
+   "stats": [
+    1,
+    75
+   ]
+  },
+  "svd_space_mb": 40
+ }
+}

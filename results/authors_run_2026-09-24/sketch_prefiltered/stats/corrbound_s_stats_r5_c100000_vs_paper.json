@@ -1,0 +1,37 @@
+{
+ "ours": "results/reproduced/sketch_prefiltered/stats/corrbound_s_stats_r5_c100000.csv",
+ "paper": "results/paper/sketch_prefiltered/stats/corrbound_s_stats_r5_c100000.csv",
+ "n_queries": 146,
+ "abs_log2_diff_vs_paper": {
+  "q0": 0.0,
+  "q25": 0.0,
+  "q50": 0.0,
+  "q75": 0.0,
+  "q90": 0.0,
+  "q100": 1.0658141036401503e-14,
+  "max": 1.0658141036401503e-14,
+  "n_gt_1e-9": 0,
+  "n_gt_0.1": 0,
+  "n_gt_1": 0
+ },
+ "estimation_error_ours": {
+  "q0": 0.6406725043112192,
+  "q25": 1.0051956448972703,
+  "q50": 4.904140866074685,
+  "q75": 18.706325276733974,
+  "q90": 88.03770249382981,
+  "q100": 2206.436360088121
+ },
+ "estimation_error_paper": {
+  "q0": 0.6406725043112192,
+  "q25": 1.0051956448972703,
+  "q50": 4.904140866074685,
+  "q75": 18.706325276733974,
+  "q90": 88.0377024938295,
+  "q100": 2206.436360088121
+ },
+ "n_below_true_ours": 9,
+ "n_below_true_paper": 9,
+ "median_error_ratio_ours_over_paper": 1.0,
+ "median_within_paper_iqr": true
+}

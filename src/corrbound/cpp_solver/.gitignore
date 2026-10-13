@@ -1,0 +1,4 @@
+# build outputs of scripts/build_cpp.sh
+corrbound_parallel/build/
+corrbound_parallel/build.log
+build/

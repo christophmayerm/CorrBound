@@ -88,9 +88,9 @@ class DegreeVectorBuilder:
         """Lazy load the appropriate database module."""
         if self._db_module is None:
             if self.dataset == "stats":
-                import db_stats as db
+                from corrbound.tensor import db_stats as db
             else:
-                import db_joblight as db
+                from corrbound.tensor import db_joblight as db
             self._db_module = db
         return self._db_module
 

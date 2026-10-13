@@ -18,6 +18,23 @@ from corrbound.LpFlow.flow_bound_wrapper import py_flow_bound
 from itertools import combinations
 
 
+_SM_CACHE = {}
+
+
+def _load_sm_object(kind: str):
+    """Loads (once per process) the SM degree vectors / corr norms written by
+    corrbound.cyclic.sm_precompute (output/sm/)."""
+    if kind not in _SM_CACHE:
+        from corrbound.cyclic import sm_precompute
+        if kind == "dict_sm":
+            with open(sm_precompute.DEGREE_VECTORS_PATH, "rb") as f:
+                _SM_CACHE[kind] = pickle.load(f)
+        else:
+            with open(sm_precompute.CORR_NORMS_PATH, "r") as f:
+                _SM_CACHE[kind] = json.load(f)
+    return _SM_CACHE[kind]
+
+
 class LPBuilder:
     """ 
     Note: the SQL has to be cleaned first!
@@ -30,7 +47,18 @@ class LPBuilder:
     def __init__(self, 
                  dataset:str, 
                  sql:str,
-                 statistics:dict):
+                 statistics:dict,
+                 inter_relation_constraints:bool=True,
+                 intra_relation_constraints:bool=True,
+                 dict_sm:dict=None,
+                 corr_norms:dict=None):
+        """
+        inter_relation_constraints / intra_relation_constraints:
+            True, True   -> CorrBound-e (paper, Fig 2)
+            False, False -> LpBound (only the l_p-norm degree-sequence statistics)
+        dict_sm / corr_norms: the inter-/intra-relation statistics; loaded from
+            output/sm/ (corrbound.cyclic.sm_precompute) when None and needed.
+        """
         
         self.solver = pywraplp.Solver.CreateSolver("GLOP")
         self.infinity = self.solver.infinity()
@@ -69,8 +97,14 @@ class LPBuilder:
         
         self.target_variabel = None
         
-        self.dict_sm_dblp = pickle.load(open("../../output/tensor_objs/dict_sm_dblp.pkl", "rb"))
-        self.intra_stats = json.load(open("../../output/tensor_objs/corr_norms.json", "r"))
+        self.inter_relation_constraints = inter_relation_constraints
+        self.intra_relation_constraints = intra_relation_constraints
+        self.dict_sm_dblp = None
+        self.intra_stats = None
+        if inter_relation_constraints:
+            self.dict_sm_dblp = dict_sm if dict_sm is not None else _load_sm_object("dict_sm")
+        if intra_relation_constraints:
+            self.intra_stats = corr_norms if corr_norms is not None else _load_sm_object("corr_norms")
         
     def export_lp(self, path:str):
         with open(path, 'w') as file:
@@ -207,9 +241,11 @@ class LPBuilder:
             else:
                 raise ValueError("Unknown relation type")
         
-        self.add_inter_relation_constraints()
+        if self.inter_relation_constraints:
+            self.add_inter_relation_constraints()
         
-        self.add_intra_relation_constraints()
+        if self.intra_relation_constraints:
+            self.add_intra_relation_constraints()
         
         # generate all LP variables
         print("Generating LP variables")
@@ -764,7 +800,7 @@ class LPBuilder:
         # add inter-relation constraints
         map_rows = self.dict_sm_dblp["map_rows"]
         X_A = self.dict_sm_dblp["X_A"].astype(np.uint64)
-        X_B = self.dict_sm_dblp["X_B"].astype(np.uint64)
+        # (X_B, the degree vectors of edge.t, is not used; the authors' final pickle omits it)
         
         predicate_combis = qp.get_predicate_combis(self.sql)
         
@@ -784,7 +820,12 @@ class LPBuilder:
                 other_join_vars.append(join_var_other)
                 
                 row_A = map_rows[(int(val_1), int(val_2))]
-                vectors.append(X_A[row_A,:].astype(np.uint64))
+                row = X_A[row_A,:]
+                # the paper run used a dense X_A (1-D rows); with the CSR pickle
+                # np.power(row, p) would be a *matrix* power, so densify the row.
+                if hasattr(row, "toarray"):
+                    row = row.toarray().ravel()
+                vectors.append(np.asarray(row).astype(np.uint64))
                 
 
             

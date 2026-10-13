@@ -5,16 +5,11 @@ from scipy.sparse.linalg import svds
 from typing import Dict, Any, Optional
 
 import os
-try:
-    if os.environ.get("BENCHMARK") is not None:
-        raise ValueError("No benchmark selected")
-    else:
-        if os.environ.get("BENCHMARK") == "joblight":
-            import corrbound.tensor.db_joblight as db
-        else:
-            import corrbound.tensor.db_stats as db
-except:
-    raise ValueError("No benchmark selected")
+# module-level default only; every function re-imports the db module for the current BENCHMARK
+if os.environ.get("BENCHMARK") == "joblight":
+    import corrbound.tensor.db_joblight as db
+else:
+    import corrbound.tensor.db_stats as db
 from corrbound.config.paths import CorrBoundPaths
 import time
 

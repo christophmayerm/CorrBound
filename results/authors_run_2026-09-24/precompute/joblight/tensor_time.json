@@ -1,0 +1,136 @@
+{
+  "benchmark": "joblight",
+  "decomposition_s": {
+    "9000000": 5.302,
+    "250000": 5.541,
+    "50000": 8.55,
+    "100000": 8.584,
+    "500000": 9.187,
+    "750000": 9.384,
+    "1000000": 8.157
+  },
+  "save_s": {
+    "9000000": 4.628,
+    "250000": 0.873,
+    "50000": 0.274,
+    "100000": 0.444,
+    "500000": 1.429,
+    "750000": 1.902,
+    "1000000": 2.447
+  },
+  "load_avg_start": [
+    6.2529296875,
+    5.6640625,
+    5.59716796875
+  ],
+  "svd_k": {
+    "movie_id": 1000
+  },
+  "svd_solver": "dense",
+  "svd_dedup": true,
+  "decomposition_impl": "fast",
+  "two_way_source": "kway",
+  "blas_threads": 12,
+  "pool_threads": 24,
+  "repeat": 2,
+  "mcv_source": "db",
+  "mcv_dump_s": 0.17,
+  "db": "data/duckdb/joblight_duckdb.db",
+  "load_avg_end": [
+    3.97412109375,
+    5.18701171875,
+    5.20361328125
+  ],
+  "host": "dast-cpu02",
+  "updated": "2026-09-24T12:31:49",
+  "precompute_definition": "corrbound_d_precompute_s[R] = decomposition_s[R] + svd_factorization_s; corrbound_e_precompute_s = corrbound_d_precompute_s[9000000]. This is the Table 2 CorrBound-d/-e time: the work on the extracted degree vectors (greedy column weighting over all 3..6-way relation subsets, sort, truncation to rank R, Hoelder l3/l4/l5 supplements, uint16 cast; 2-way: exact Gram matrix + top-k eigendecomposition + scaling + float32 cast, all join variables). Not included: the degree-vector extraction (duckdb_extraction_s = mcv_dump_s + degree_vectors_s [DuckDB queries] + svd_parts_s.degree_vectors_s [2-way row order: reordering of the k-way vectors, or DuckDB queries with --two-way-source db]) and the pickle writes (save_s, svd_parts_s.save_s).",
+  "note": "wall seconds on a shared machine (see load averages). With repeat > 1, decomposition_s and svd_factorization_s are the minimum over the runs in *_runs_s. degree_vectors_s: DuckDB degree-vector queries (shared by all R); svd_s: the whole 2-way step (2-way vectors + factorization + write); total_s_R<R>: end-to-end build time of one rank (informational).",
+  "degree_vectors_s": 363.399,
+  "duckdb_extraction_s": 364.733,
+  "decomposition_runs_s": {
+    "9000000": [
+      5.382,
+      5.302
+    ],
+    "250000": [
+      5.541,
+      5.614
+    ],
+    "50000": [
+      8.857,
+      8.55
+    ],
+    "100000": [
+      8.641,
+      8.584
+    ],
+    "500000": [
+      9.187,
+      9.211
+    ],
+    "750000": [
+      9.384,
+      9.433
+    ],
+    "1000000": [
+      8.157,
+      9.736
+    ]
+  },
+  "svd_s": 65.552,
+  "svd_factorization_s": 63.962,
+  "svd_factorization_runs_s": [
+    63.962,
+    75.884
+  ],
+  "svd_parts_s": {
+    "degree_vectors_s": 1.164,
+    "factorization_s": 63.962,
+    "save_s": 0.425
+  },
+  "svd_per_join_var": [
+    {
+      "movie_id": {
+        "gram_s": 8.997,
+        "eigh_s": 54.93,
+        "n": 10568,
+        "n_distinct": 10568
+      }
+    },
+    {
+      "movie_id": {
+        "gram_s": 8.747,
+        "eigh_s": 67.101,
+        "n": 10568,
+        "n_distinct": 10568
+      }
+    }
+  ],
+  "corrbound_d_precompute_s": {
+    "9000000": 69.264,
+    "250000": 69.503,
+    "50000": 72.512,
+    "100000": 72.546,
+    "500000": 73.149,
+    "750000": 73.346,
+    "1000000": 72.119
+  },
+  "corrbound_e_precompute_s": 69.264,
+  "total_s_R9000000": 439.051,
+  "total_s_R250000": 435.535,
+  "total_s_R50000": 437.945,
+  "total_s_R100000": 438.149,
+  "total_s_R500000": 439.737,
+  "total_s_R750000": 440.407,
+  "total_s_R1000000": 439.725,
+  "script_wall_s_last_run": 630.506,
+  "rs_last_run": [
+    9000000,
+    250000,
+    50000,
+    100000,
+    500000,
+    750000,
+    1000000
+  ]
+}

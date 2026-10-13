@@ -321,7 +321,7 @@ def get_degree_vector_relation_histogram_bucket(
         if string:
             ranges = []
             if (lower is not None) and (lower is not np.nan) and (lower != "nan"):
-                ranges.append(f" {data_variable} > {lower}")
+                ranges.append(f" {data_variable} >= {lower}")  # inclusive, like db_joblight.py and the norms (sql_norms_computation.py)
             if (upper is not None) and (upper is not np.nan) and (upper != "nan"):
                 ranges.append(f" {data_variable} <= {upper}")
             if len(ranges) > 0:
@@ -329,7 +329,7 @@ def get_degree_vector_relation_histogram_bucket(
         else:
             ranges = []
             if (lower is not None) and (np.isnan(lower) == False) and (lower != "nan"):
-                ranges.append(f" {data_variable} > {lower}")
+                ranges.append(f" {data_variable} >= {lower}")  # inclusive, like db_joblight.py and the norms (sql_norms_computation.py)
             if (upper is not None) and (np.isnan(upper) == False) and (upper != "nan"):
                 ranges.append(f" {data_variable} <= {upper}")
             if len(ranges) > 0:

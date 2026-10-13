@@ -13,6 +13,10 @@ from corrbound.solver.statistics_inequalities import (
 from corrbound.utils.types import CorrStats, Stats, DotProdStats, AliasColPair
 from corrbound.config.paths import CorrBoundPaths
 
+# Optional hook used by corrbound.solver.lp_export (LP JSON export for the C++ timing runner):
+# called as LP_MODEL_HOOK(solver, status) right after Solve(). None (default) = no-op.
+LP_MODEL_HOOK = None
+
 def run_berge_lp_solver(
     join_pool_map: dict[AliasColPair, int],
     join_pool_alias_map: dict[str, list[int]],
@@ -82,6 +86,8 @@ def run_berge_lp_solver(
         print_objective(objective_entropy, lp_variables)
 
     status = solver.Solve()
+    if LP_MODEL_HOOK is not None:
+        LP_MODEL_HOOK(solver, status)
 
     if status == pywraplp.Solver.OPTIMAL:
         solution = solver.Objective().Value()

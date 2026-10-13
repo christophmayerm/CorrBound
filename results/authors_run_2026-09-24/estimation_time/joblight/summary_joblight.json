@@ -1,0 +1,667 @@
+{
+ "lpbound": {
+  "lp_ms_mean_over_queries": 0.23422777142857143,
+  "lp_ms": 0.23422777142857143,
+  "lp_ms_median_over_queries": 0.21813925,
+  "lp_ms_parallel_mean_all_runs": 0.24708984571428572,
+  "lp_ms_parallel_mean_of_per_query_min": 0.20944322857142858,
+  "n_queries": 70,
+  "n_lps": 696,
+  "n_runs_parallel": 10,
+  "repeats": 3,
+  "lp_ms_per_invocation": [
+   0.2305204142857143,
+   0.25703258571428567,
+   0.2471127357142857
+  ],
+  "threads": 24,
+  "omp_wait_policy": "active",
+  "lp_ms_sequential_sum_mean": 1.404242242857143,
+  "lp_ms_sequential_per_lp_mean": 0.1402480790229885,
+  "n_runs_sequential": 3,
+  "gip_ms": null,
+  "gip_source": null,
+  "parity": {
+   "tol_exact_log2": 1e-09,
+   "tol_solver_log2": 1e-06,
+   "subqueries": {
+    "n_compared": 696,
+    "n_expected": 696,
+    "max_abs_log2_diff_vs_python": 4.263256414560601e-14,
+    "n_exact_vs_python": 696,
+    "n_solver_tolerance_vs_python": 0,
+    "max_abs_log2_diff_vs_scipy": 4.263256414560601e-14,
+    "n_exact_vs_scipy": 696,
+    "n_solver_tolerance_vs_scipy": 0,
+    "n_bad": 0
+   },
+   "full_queries": {
+    "n_compared": 70,
+    "n_expected": 70,
+    "max_abs_log2_diff_vs_python": 4.263256414560601e-14,
+    "n_exact_vs_python": 70,
+    "n_solver_tolerance_vs_python": 0,
+    "max_abs_log2_diff_vs_scipy": 4.263256414560601e-14,
+    "n_exact_vs_scipy": 70,
+    "n_solver_tolerance_vs_scipy": 0,
+    "n_bad": 0,
+    "build_solve_ms_mean": 0.22665210000000002
+   },
+   "ok": true,
+   "export_verify": {
+    "queries_checked": 70,
+    "tol_abs_log2": 1e-09,
+    "subqueries": {
+     "lps_checked": 696,
+     "glop_json_vs_python_max_abs_log2_diff": 0.0,
+     "scipy_vs_python_max_abs_log2_diff": 1.4210854715202004e-14,
+     "n_ok": 696,
+     "n_glop_tolerance": 0,
+     "n_solver_tolerance": 0,
+     "glop_tolerance_cases": [],
+     "failures": []
+    },
+    "full_queries": {
+     "lps_checked": 70,
+     "glop_json_vs_python_max_abs_log2_diff": 0.0,
+     "scipy_vs_python_max_abs_log2_diff": 1.4210854715202004e-14,
+     "n_ok": 70,
+     "n_glop_tolerance": 0,
+     "n_solver_tolerance": 0,
+     "glop_tolerance_cases": [],
+     "failures": []
+    }
+   }
+  },
+  "load_avg": {
+   "before": [
+    1.44873046875,
+    4.6689453125,
+    3.9228515625
+   ],
+   "after": [
+    9.1005859375,
+    6.2021484375,
+    4.4228515625
+   ],
+   "uptime_after": "13:37:21 up 142 days, 10 min,  0 user,  load average: 9.10, 6.20, 4.42"
+  },
+  "runner_header": "mode=parallel benchmark=joblight data_dir=/home/user/mayer/CorrBound-1/output/lp_json/joblight/lpbound/joblight queries=70 n_runs=11 omp_threads=24 warmup_pass=1 highs=1.7.2",
+  "runner": "src/corrbound/cpp_solver/corrbound_parallel/build/corrbound_parallel",
+  "lp_dir": "output/lp_json/joblight/lpbound",
+  "variant": "lpbound",
+  "R": null,
+  "quick": false,
+  "export_created": "2026-09-24 13:28:12",
+  "export_tensor_dir": null,
+  "export_pickles": null,
+  "files": {
+   "parallel": "lp_lpbound_joblight_parallel.csv",
+   "sequential": "lp_lpbound_joblight_sequential.csv"
+  },
+  "paper": {
+   "table1": 1.5
+  },
+  "wall_s": 6.0,
+  "created": "2026-09-24 13:37:21",
+  "note": "lp_ms = mean over queries of the per-query median (over repeats x n_runs timed runs) wall time of solving all subquery LPs of the query in parallel (C++ HiGHS, presolve off, JSON parsing excluded). Shared host: see load_avg."
+ },
+ "corrbound_d": {
+  "lp_ms_mean_over_queries": 0.28601920000000003,
+  "lp_ms": 0.28601920000000003,
+  "lp_ms_median_over_queries": 0.23733425,
+  "lp_ms_parallel_mean_all_runs": 0.2905380457142857,
+  "lp_ms_parallel_mean_of_per_query_min": 0.2385000142857143,
+  "n_queries": 70,
+  "n_lps": 696,
+  "n_runs_parallel": 10,
+  "repeats": 3,
+  "lp_ms_per_invocation": [
+   0.2802965857142856,
+   0.30417110714285717,
+   0.2791806857142857
+  ],
+  "threads": 24,
+  "omp_wait_policy": "active",
+  "lp_ms_sequential_sum_mean": 1.5546811142857142,
+  "lp_ms_sequential_per_lp_mean": 0.15500485201149425,
+  "n_runs_sequential": 3,
+  "gip_ms": 0.5364910993303572,
+  "gip_source": "results/reproduced/accuracy_acyclic/joblight/gip_time_corrbound_d_joblight_R250000.json",
+  "parity": {
+   "tol_exact_log2": 1e-09,
+   "tol_solver_log2": 1e-06,
+   "subqueries": {
+    "n_compared": 696,
+    "n_expected": 696,
+    "max_abs_log2_diff_vs_python": 1.1877087402467623e-07,
+    "n_exact_vs_python": 686,
+    "n_solver_tolerance_vs_python": 10,
+    "max_abs_log2_diff_vs_scipy": 3.907985046680551e-14,
+    "n_exact_vs_scipy": 696,
+    "n_solver_tolerance_vs_scipy": 0,
+    "n_bad": 0
+   },
+   "full_queries": {
+    "n_compared": 70,
+    "n_expected": 70,
+    "max_abs_log2_diff_vs_python": 4.973799150320701e-14,
+    "n_exact_vs_python": 70,
+    "n_solver_tolerance_vs_python": 0,
+    "max_abs_log2_diff_vs_scipy": 3.907985046680551e-14,
+    "n_exact_vs_scipy": 70,
+    "n_solver_tolerance_vs_scipy": 0,
+    "n_bad": 0,
+    "build_solve_ms_mean": 0.2546487714285714
+   },
+   "ok": true,
+   "export_verify": {
+    "queries_checked": 70,
+    "tol_abs_log2": 1e-09,
+    "subqueries": {
+     "lps_checked": 696,
+     "glop_json_vs_python_max_abs_log2_diff": 0.0,
+     "scipy_vs_python_max_abs_log2_diff": 1.1877087047196255e-07,
+     "n_ok": 686,
+     "n_glop_tolerance": 10,
+     "n_solver_tolerance": 0,
+     "glop_tolerance_cases": [
+      {
+       "QueryID": 6,
+       "lattice": 0,
+       "python": 22.667684598825907,
+       "scipy": 22.667684490560035,
+       "glop_violation": 1.0826586915868575e-07
+      },
+      {
+       "QueryID": 12,
+       "lattice": 0,
+       "python": 22.667684598825907,
+       "scipy": 22.667684490560035,
+       "glop_violation": 1.0826586915868575e-07
+      },
+      {
+       "QueryID": 18,
+       "lattice": 1,
+       "python": 24.76044692539373,
+       "scipy": 24.760446874631892,
+       "glop_violation": 5.076183740015949e-08
+      },
+      {
+       "QueryID": 19,
+       "lattice": 1,
+       "python": 24.76044692539373,
+       "scipy": 24.760446874631892,
+       "glop_violation": 5.076183740015949e-08
+      },
+      {
+       "QueryID": 30,
+       "lattice": 1,
+       "python": 24.76044692539373,
+       "scipy": 24.760446874631892,
+       "glop_violation": 5.076183740015949e-08
+      },
+      {
+       "QueryID": 35,
+       "lattice": 0,
+       "python": 16.894900636332114,
+       "scipy": 16.894900543842553,
+       "glop_violation": 9.24895608989118e-08
+      },
+      {
+       "QueryID": 42,
+       "lattice": 1,
+       "python": 20.910038065368212,
+       "scipy": 20.910037973844023,
+       "glop_violation": 9.15241891163987e-08
+      },
+      {
+       "QueryID": 45,
+       "lattice": 0,
+       "python": 16.894900636332114,
+       "scipy": 16.894900543842553,
+       "glop_violation": 9.24895608989118e-08
+      },
+      {
+       "QueryID": 49,
+       "lattice": 0,
+       "python": 21.534081985546884,
+       "scipy": 21.534081866776013,
+       "glop_violation": 1.1877087402467623e-07
+      },
+      {
+       "QueryID": 70,
+       "lattice": 2,
+       "python": 24.76044692539373,
+       "scipy": 24.760446874631892,
+       "glop_violation": 5.076183740015949e-08
+      }
+     ],
+     "failures": []
+    },
+    "full_queries": {
+     "lps_checked": 70,
+     "glop_json_vs_python_max_abs_log2_diff": 0.0,
+     "scipy_vs_python_max_abs_log2_diff": 3.197442310920451e-14,
+     "n_ok": 70,
+     "n_glop_tolerance": 0,
+     "n_solver_tolerance": 0,
+     "glop_tolerance_cases": [],
+     "failures": []
+    }
+   }
+  },
+  "load_avg": {
+   "before": [
+    9.1005859375,
+    6.2021484375,
+    4.4228515625
+   ],
+   "after": [
+    7.9345703125,
+    6.04736328125,
+    4.39111328125
+   ],
+   "uptime_after": "13:37:30 up 142 days, 11 min,  0 user,  load average: 7.93, 6.05, 4.39"
+  },
+  "runner_header": "mode=parallel benchmark=joblight data_dir=/home/user/mayer/CorrBound-1/output/lp_json/joblight/corrbound_d_R250000/joblight queries=70 n_runs=11 omp_threads=24 warmup_pass=1 highs=1.7.2",
+  "runner": "src/corrbound/cpp_solver/corrbound_parallel/build/corrbound_parallel",
+  "lp_dir": "output/lp_json/joblight/corrbound_d_R250000",
+  "variant": "corrbound_d",
+  "R": "250000",
+  "quick": false,
+  "export_created": "2026-09-24 13:28:31",
+  "export_tensor_dir": "output/tensor_objs",
+  "export_pickles": {
+   "dict_vectors_k_way_join_joblight_250000.pkl": {
+    "bytes": 95949998,
+    "mtime": "2026-09-24 12:27:49"
+   },
+   "dict_vectors_two_way_join_joblight.pkl": {
+    "bytes": 42805230,
+    "mtime": "2026-09-24 12:30:12"
+   }
+  },
+  "files": {
+   "parallel": "lp_corrbound_d_joblight_parallel.csv",
+   "sequential": "lp_corrbound_d_joblight_sequential.csv"
+  },
+  "paper": {
+   "table1": {
+    "gip": 8.48,
+    "lp": 0.74
+   }
+  },
+  "wall_s": 8.2,
+  "created": "2026-09-24 13:37:30",
+  "note": "lp_ms = mean over queries of the per-query median (over repeats x n_runs timed runs) wall time of solving all subquery LPs of the query in parallel (C++ HiGHS, presolve off, JSON parsing excluded). Shared host: see load_avg."
+ },
+ "corrbound_s": {
+  "lp_ms_mean_over_queries": 0.27105182142857137,
+  "lp_ms": 0.27105182142857137,
+  "lp_ms_median_over_queries": 0.24298675000000003,
+  "lp_ms_parallel_mean_all_runs": 0.2771449561904762,
+  "lp_ms_parallel_mean_of_per_query_min": 0.2413006428571429,
+  "n_queries": 70,
+  "n_lps": 696,
+  "n_runs_parallel": 10,
+  "repeats": 3,
+  "lp_ms_per_invocation": [
+   0.25403610000000004,
+   0.2860238714285714,
+   0.28352250714285715
+  ],
+  "threads": 24,
+  "omp_wait_policy": "active",
+  "lp_ms_sequential_sum_mean": 1.5376593,
+  "lp_ms_sequential_per_lp_mean": 0.1538937974137931,
+  "n_runs_sequential": 3,
+  "gip_ms": 0.5162377708724567,
+  "gip_source": "results/reproduced/accuracy_acyclic/joblight/gip_time_corrbound_s_joblight_r5_c4096.json",
+  "parity": {
+   "tol_exact_log2": 1e-09,
+   "tol_solver_log2": 1e-06,
+   "subqueries": {
+    "n_compared": 696,
+    "n_expected": 696,
+    "max_abs_log2_diff_vs_python": 2.1316282072803006e-14,
+    "n_exact_vs_python": 696,
+    "n_solver_tolerance_vs_python": 0,
+    "max_abs_log2_diff_vs_scipy": 2.4868995751603507e-14,
+    "n_exact_vs_scipy": 696,
+    "n_solver_tolerance_vs_scipy": 0,
+    "n_bad": 0
+   },
+   "full_queries": {
+    "n_compared": 70,
+    "n_expected": 70,
+    "max_abs_log2_diff_vs_python": 2.1316282072803006e-14,
+    "n_exact_vs_python": 70,
+    "n_solver_tolerance_vs_python": 0,
+    "max_abs_log2_diff_vs_scipy": 1.4210854715202004e-14,
+    "n_exact_vs_scipy": 70,
+    "n_solver_tolerance_vs_scipy": 0,
+    "n_bad": 0,
+    "build_solve_ms_mean": 0.24040789999999998
+   },
+   "ok": true,
+   "export_verify": {
+    "queries_checked": 70,
+    "tol_abs_log2": 1e-09,
+    "subqueries": {
+     "lps_checked": 696,
+     "glop_json_vs_python_max_abs_log2_diff": 0.0,
+     "scipy_vs_python_max_abs_log2_diff": 2.4868995751603507e-14,
+     "n_ok": 696,
+     "n_glop_tolerance": 0,
+     "n_solver_tolerance": 0,
+     "glop_tolerance_cases": [],
+     "failures": []
+    },
+    "full_queries": {
+     "lps_checked": 70,
+     "glop_json_vs_python_max_abs_log2_diff": 0.0,
+     "scipy_vs_python_max_abs_log2_diff": 2.4868995751603507e-14,
+     "n_ok": 70,
+     "n_glop_tolerance": 0,
+     "n_solver_tolerance": 0,
+     "glop_tolerance_cases": [],
+     "failures": []
+    }
+   }
+  },
+  "load_avg": {
+   "before": [
+    9.44677734375,
+    6.45263671875,
+    4.54150390625
+   ],
+   "after": [
+    8.77001953125,
+    6.36181640625,
+    4.5224609375
+   ],
+   "uptime_after": "13:37:45 up 142 days, 11 min,  0 user,  load average: 8.77, 6.36, 4.52"
+  },
+  "runner_header": "mode=parallel benchmark=joblight data_dir=/home/user/mayer/CorrBound-1/output/lp_json/joblight/corrbound_s_r5_c4096/joblight queries=70 n_runs=11 omp_threads=24 warmup_pass=1 highs=1.7.2",
+  "runner": "src/corrbound/cpp_solver/corrbound_parallel/build/corrbound_parallel",
+  "lp_dir": "output/lp_json/joblight/corrbound_s_r5_c4096",
+  "variant": "corrbound_s",
+  "R": "r5_c4096",
+  "quick": false,
+  "export_created": "2026-09-24 13:28:24",
+  "export_tensor_dir": null,
+  "export_pickles": {
+   "joblight_hash_1_joins.pkl": {
+    "bytes": 20006953,
+    "mtime": "2026-09-24 05:20:57"
+   },
+   "joblight_hash_2_joins.pkl": {
+    "bytes": 20006583,
+    "mtime": "2026-09-24 05:20:57"
+   },
+   "joblight_hash_1_2_joins.pkl": {
+    "bytes": 20007270,
+    "mtime": "2026-09-24 05:20:57"
+   },
+   "joblight_sketch_meta.json": {
+    "bytes": 61,
+    "mtime": "2026-09-24 05:20:57"
+   }
+  },
+  "files": {
+   "parallel": "lp_corrbound_s_joblight_parallel.csv",
+   "sequential": "lp_corrbound_s_joblight_sequential.csv"
+  },
+  "paper": {
+   "table1": {
+    "gip": 1.9,
+    "lp": 0.74
+   }
+  },
+  "wall_s": 7.4,
+  "created": "2026-09-24 13:37:45",
+  "note": "lp_ms = mean over queries of the per-query median (over repeats x n_runs timed runs) wall time of solving all subquery LPs of the query in parallel (C++ HiGHS, presolve off, JSON parsing excluded). Shared host: see load_avg.",
+  "sketch_setting": "r5_c4096"
+ },
+ "corrbound_e": {
+  "lp_ms_mean_over_queries": 0.26798735714285704,
+  "lp_ms": 0.26798735714285704,
+  "lp_ms_median_over_queries": 0.221136,
+  "lp_ms_parallel_mean_all_runs": 0.27429820285714285,
+  "lp_ms_parallel_mean_of_per_query_min": 0.23189012857142857,
+  "n_queries": 70,
+  "n_lps": 696,
+  "n_runs_parallel": 10,
+  "repeats": 3,
+  "lp_ms_per_invocation": [
+   0.27918880000000007,
+   0.2704012428571429,
+   0.2675165
+  ],
+  "threads": 24,
+  "omp_wait_policy": "active",
+  "lp_ms_sequential_sum_mean": 1.4889136428571428,
+  "lp_ms_sequential_per_lp_mean": 0.14823134051724138,
+  "n_runs_sequential": 3,
+  "gip_ms": 5.63029966517857,
+  "gip_source": "results/reproduced/accuracy_acyclic/joblight/gip_time_corrbound_d_joblight_R9000000.json",
+  "parity": {
+   "tol_exact_log2": 1e-09,
+   "tol_solver_log2": 1e-06,
+   "subqueries": {
+    "n_compared": 696,
+    "n_expected": 696,
+    "max_abs_log2_diff_vs_python": 1.322963960603829e-07,
+    "n_exact_vs_python": 680,
+    "n_solver_tolerance_vs_python": 16,
+    "max_abs_log2_diff_vs_scipy": 1.7763568394002505e-14,
+    "n_exact_vs_scipy": 696,
+    "n_solver_tolerance_vs_scipy": 0,
+    "n_bad": 0
+   },
+   "full_queries": {
+    "n_compared": 70,
+    "n_expected": 70,
+    "max_abs_log2_diff_vs_python": 1.0801988992170664e-07,
+    "n_exact_vs_python": 69,
+    "n_solver_tolerance_vs_python": 1,
+    "max_abs_log2_diff_vs_scipy": 1.7763568394002505e-14,
+    "n_exact_vs_scipy": 70,
+    "n_solver_tolerance_vs_scipy": 0,
+    "n_bad": 0,
+    "build_solve_ms_mean": 0.23548587142857147
+   },
+   "ok": true,
+   "export_verify": {
+    "queries_checked": 70,
+    "tol_abs_log2": 1e-09,
+    "subqueries": {
+     "lps_checked": 696,
+     "glop_json_vs_python_max_abs_log2_diff": 0.0,
+     "scipy_vs_python_max_abs_log2_diff": 1.3229639250766922e-07,
+     "n_ok": 680,
+     "n_glop_tolerance": 16,
+     "n_solver_tolerance": 0,
+     "glop_tolerance_cases": [
+      {
+       "QueryID": 6,
+       "lattice": 0,
+       "python": 22.667684598825907,
+       "scipy": 22.667684490560035,
+       "glop_violation": 1.0826586915868575e-07
+      },
+      {
+       "QueryID": 12,
+       "lattice": 0,
+       "python": 22.667684598825907,
+       "scipy": 22.667684490560035,
+       "glop_violation": 1.0826586915868575e-07
+      },
+      {
+       "QueryID": 18,
+       "lattice": 1,
+       "python": 24.76044692539373,
+       "scipy": 24.760446874631892,
+       "glop_violation": 5.076183740015949e-08
+      },
+      {
+       "QueryID": 19,
+       "lattice": 1,
+       "python": 24.76044692539373,
+       "scipy": 24.760446874631892,
+       "glop_violation": 5.076183740015949e-08
+      },
+      {
+       "QueryID": 23,
+       "lattice": 3,
+       "python": 23.670966191444037,
+       "scipy": 23.670966083424155,
+       "glop_violation": 1.0801988636899296e-07
+      },
+      {
+       "QueryID": 30,
+       "lattice": 1,
+       "python": 24.76044692539373,
+       "scipy": 24.760446874631892,
+       "glop_violation": 5.076183740015949e-08
+      },
+      {
+       "QueryID": 35,
+       "lattice": 0,
+       "python": 16.894900636332114,
+       "scipy": 16.894900543842553,
+       "glop_violation": 9.24895608989118e-08
+      },
+      {
+       "QueryID": 35,
+       "lattice": 7,
+       "python": 18.45905946272366,
+       "scipy": 18.459059337613084,
+       "glop_violation": 1.2511057079223065e-07
+      },
+      {
+       "QueryID": 42,
+       "lattice": 1,
+       "python": 20.910038065368212,
+       "scipy": 20.910037973844023,
+       "glop_violation": 9.15241891163987e-08
+      },
+      {
+       "QueryID": 44,
+       "lattice": 7,
+       "python": 26.258433909223285,
+       "scipy": 26.258433783418738,
+       "glop_violation": 1.2580455432953386e-07
+      },
+      {
+       "QueryID": 45,
+       "lattice": 0,
+       "python": 16.894900636332114,
+       "scipy": 16.894900543842553,
+       "glop_violation": 9.24895608989118e-08
+      },
+      {
+       "QueryID": 49,
+       "lattice": 0,
+       "python": 21.534081985546884,
+       "scipy": 21.534081866776013,
+       "glop_violation": 1.1877087402467623e-07
+      },
+      {
+       "QueryID": 49,
+       "lattice": 6,
+       "python": 23.37848934471371,
+       "scipy": 23.378489212417318,
+       "glop_violation": 1.322963960603829e-07
+      },
+      {
+       "QueryID": 49,
+       "lattice": 8,
+       "python": 23.670966191444037,
+       "scipy": 23.670966083424155,
+       "glop_violation": 1.0801988636899296e-07
+      },
+      {
+       "QueryID": 61,
+       "lattice": 15,
+       "python": 27.684888881232272,
+       "scipy": 27.684888807681837,
+       "glop_violation": 7.3550435075731e-08
+      },
+      {
+       "QueryID": 70,
+       "lattice": 2,
+       "python": 24.76044692539373,
+       "scipy": 24.760446874631892,
+       "glop_violation": 5.076183740015949e-08
+      }
+     ],
+     "failures": []
+    },
+    "full_queries": {
+     "lps_checked": 70,
+     "glop_json_vs_python_max_abs_log2_diff": 0.0,
+     "scipy_vs_python_max_abs_log2_diff": 1.0801988281627928e-07,
+     "n_ok": 69,
+     "n_glop_tolerance": 1,
+     "n_solver_tolerance": 0,
+     "glop_tolerance_cases": [
+      {
+       "QueryID": 23,
+       "lattice": null,
+       "python": 23.670966191444037,
+       "scipy": 23.670966083424155,
+       "glop_violation": 1.0801988636899296e-07
+      }
+     ],
+     "failures": []
+    }
+   }
+  },
+  "load_avg": {
+   "before": [
+    7.9345703125,
+    6.04736328125,
+    4.39111328125
+   ],
+   "after": [
+    10.18212890625,
+    6.544921875,
+    4.56103515625
+   ],
+   "uptime_after": "13:37:37 up 142 days, 11 min,  0 user,  load average: 10.18, 6.54, 4.56"
+  },
+  "runner_header": "mode=parallel benchmark=joblight data_dir=/home/user/mayer/CorrBound-1/output/lp_json/joblight/corrbound_e_R9000000/joblight queries=70 n_runs=11 omp_threads=24 warmup_pass=1 highs=1.7.2",
+  "runner": "src/corrbound/cpp_solver/corrbound_parallel/build/corrbound_parallel",
+  "lp_dir": "output/lp_json/joblight/corrbound_e_R9000000",
+  "variant": "corrbound_e",
+  "R": "9000000",
+  "quick": false,
+  "export_created": "2026-09-24 13:30:19",
+  "export_tensor_dir": "output/tensor_objs",
+  "export_pickles": {
+   "dict_vectors_k_way_join_joblight_9000000.pkl": {
+    "bytes": 539685822,
+    "mtime": "2026-09-24 12:27:37"
+   },
+   "dict_vectors_two_way_join_joblight.pkl": {
+    "bytes": 42805230,
+    "mtime": "2026-09-24 12:30:12"
+   }
+  },
+  "files": {
+   "parallel": "lp_corrbound_e_joblight_parallel.csv",
+   "sequential": "lp_corrbound_e_joblight_sequential.csv"
+  },
+  "paper": {
+   "table1": {
+    "gip": 59.13,
+    "lp": 0.75
+   }
+  },
+  "wall_s": 5.9,
+  "created": "2026-09-24 13:37:37",
+  "note": "lp_ms = mean over queries of the per-query median (over repeats x n_runs timed runs) wall time of solving all subquery LPs of the query in parallel (C++ HiGHS, presolve off, JSON parsing excluded). Shared host: see load_avg."
+ }
+}

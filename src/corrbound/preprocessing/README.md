@@ -1,5 +1,13 @@
 # Preprocessing Module
 
+> **Not used by the reproduction scripts.** The paper pickles are built by
+> `scripts/build_tensors.py`, which wraps `corrbound.tensor.data_preparation` (k-way) and
+> `corrbound.tensor.data_preparation_svd` (2-way), i.e. the code the paper script
+> `benchmarks/experiments/accuracy_acyclic_tensor.py` called. This `DegreeVectorBuilder` is a later
+> refactoring that does not run with the shipped `corrbound.tensor.db_stats` / `db_joblight`
+> modules (it passes `largest_bucket=` to `get_degree_vector_relation_histogram_bucket`, which
+> they do not accept) and uses cwd-relative default paths.
+
 ## Prerequisites
 - `stats_db.db` or `job_duckdb.db` in working directory
 - `data/mcv_stats/` or `data/mcv_joblight/` with CSV files

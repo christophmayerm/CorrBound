@@ -1,0 +1,71 @@
+# CorrBound (SIGMOD 2026) reproducibility: experiment container + optional PostgreSQL 13 (Fig 5 / Table 3).
+# Full instructions: docs/DOCKER.md.  Run all commands from the repository root.
+#
+#   GIT_COMMIT=$(git rev-parse --short HEAD) docker compose build   # corrbound image (~10 min; HiGHS build)
+#   docker compose run --rm corrbound ./reproduce.sh --figures-only
+#   docker compose run --rm corrbound ./reproduce.sh --quick
+#   docker compose run --rm corrbound ./reproduce.sh --core
+#   # --full = --core + sketches + PostgreSQL: see docs/DOCKER.md (the IMDB CSVs must exist before
+#   # the postgres service is started for the first time)
+#
+# IMDB CSVs (3.7 GB): by default downloaded on first use into the named volume `imdb-csv`. To use an
+# existing copy instead, set CORRBOUND_IMDB_DIR to its ABSOLUTE path on the host, e.g.
+#   CORRBOUND_IMDB_DIR=/data/imdb_csv docker compose run --rm corrbound ./reproduce.sh --core
+# (it is bind-mounted at /data/imdb in both services).
+#
+# Outputs are bind-mounted into this checkout (results/, figures/, tables/, output/, logs/), so they are
+# visible on the host; the container runs as root, so run `sudo chown -R "$USER" results figures tables
+# output logs` afterwards if needed. DuckDB databases (JOBlight 4 GB) live in the named volume `duckdb`.
+
+services:
+  corrbound:
+    build:
+      context: .
+      args:
+        WITH_SKETCHES: "${WITH_SKETCHES:-0}"   # 1 = bake torch + kwisehash into the image (--with-sketches, --full)
+        GIT_COMMIT: "${GIT_COMMIT:-unknown}"   # recorded in the reproduce.sh logs: GIT_COMMIT=$(git rev-parse --short HEAD) docker compose build
+    image: corrbound:sigmod26
+    working_dir: /workspace
+    init: true
+    command: ["./reproduce.sh", "--core"]
+    environment:
+      CORRBOUND_IMDB_CACHE: /data/imdb    # IMDB CSVs are read from / downloaded into this directory
+      CORRBOUND_IMDB_BIND: "${CORRBOUND_IMDB_DIR:-}"   # non-empty = /data/imdb is YOUR host directory: never chmod'ed
+      # connection of the optional --with-postgres step (service `postgres` below)
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: corrbound
+      PGDATABASE: imdblight
+    volumes:
+      - duckdb:/workspace/data/duckdb
+      - ${CORRBOUND_IMDB_DIR:-imdb-csv}:/data/imdb
+      - ./output:/workspace/output
+      - ./results:/workspace/results
+      - ./figures:/workspace/figures
+      - ./tables:/workspace/tables
+      - ./logs:/workspace/logs
+
+  # PostgreSQL 13 + pg_hint_plan (paper setup), image built from docker/postgres (docs/POSTGRES.md).
+  # Only started on request:  docker compose up -d postgres   (first start loads IMDB, 10-20 min)
+  postgres:
+    profiles: ["postgres"]
+    build:
+      context: docker/postgres
+      args:
+        PG_IMAGE: "${PG_IMAGE:-postgres:13-bookworm}"   # postgres:13.14-bookworm = the paper's exact minor version
+    image: corrbound-pg13
+    shm_size: 8g                        # parallel hash joins need more than Docker's 64 MB /dev/shm
+    environment:
+      POSTGRES_PASSWORD: corrbound
+    ports:
+      - "127.0.0.1:${CORRBOUND_PG_PORT:-5433}:5432"   # host access (optional), loopback only: fixed password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ${CORRBOUND_IMDB_DIR:-imdb-csv}:/data/imdb:ro
+      - ./data/sql_scripts/postgres:/opt/corrbound/sql:ro
+
+volumes:
+  duckdb:
+  imdb-csv:
+  pgdata:

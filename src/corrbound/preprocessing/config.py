@@ -28,7 +28,7 @@ class DatasetConfig:
 
 def get_stats_config() -> DatasetConfig:
     """Get configuration for the STATS dataset."""
-    import db_stats as db
+    from corrbound.tensor import db_stats as db
 
     return DatasetConfig(
         name="stats",
@@ -45,7 +45,7 @@ def get_stats_config() -> DatasetConfig:
 
 def get_joblight_config() -> DatasetConfig:
     """Get configuration for the JOBLight dataset."""
-    import db_joblight as db
+    from corrbound.tensor import db_joblight as db
 
     return DatasetConfig(
         name="joblight",

@@ -13,6 +13,9 @@ import time
 dict_vectors = None
 UPPER_BOUND_FLAG = True
 
+# Integer type of the k-way (k >= 3) products of the cached path, per benchmark.
+KWAY_PRODUCT_DTYPES = {"joblight": np.uint32, "stats": np.uint64}
+
 
 class QueryMatrixCache:
     """
@@ -80,9 +83,8 @@ class QueryMatrixCache:
 
         # This is the expensive operation we're caching!
         if matrix_type == "X_hat":
-            # note that for STATS we need to convert to uint64 to avoid overflows
-            matrix_slice = dict_vectors[join_var_common][(relation, join_var)]["X_hat"][idx, :].toarray().flatten().astype(np.uint64)
-            # for JOBLIGHT we don't need to convert to uint64, we drop the conversion to get better runtime
+            matrix_slice = dict_vectors[join_var_common][(relation, join_var)]["X_hat"][idx, :].toarray().flatten()
+            matrix_slice = matrix_slice.astype(KWAY_PRODUCT_DTYPES[os.environ["BENCHMARK"]])
             
         elif matrix_type == "X_hat_supplement":
             supplement_key = f"X_hat_supplement_{k_way}"

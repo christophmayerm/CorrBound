@@ -208,7 +208,7 @@ class HierarchicalBucketGenerator:
                 # Convert to float
                 low_val = float(low)
             elif isinstance(low, str):
-                # If it's a string, use empty string as requested
+                # If it's a string, use empty string
                 # But to avoid mixing str and float in the same key,
                 # let's keep it as a separate "type layer."
                 # We'll store a tuple: (2, '') for strings, (1, float) for numeric, etc.

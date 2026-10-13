@@ -1,0 +1,74 @@
+# CorrBound — fully pinned Python 3.11 dependencies (core, no torch).
+# Generated from pyproject.toml with:
+#   uv pip compile pyproject.toml --python-version 3.11 --python-platform x86_64-manylinux_2_28 --no-header -o requirements.txt
+# Install:  uv pip install -r requirements.txt      (or: pip install -r requirements.txt)
+# Optional CorrBound-s sketches (CORRBOUND_MODE=sketches), CPU wheels:
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+absl-py==2.5.0
+    # via ortools
+contourpy==1.3.3
+    # via matplotlib
+cycler==0.12.1
+    # via matplotlib
+cython==3.1.2
+    # via corrbound (pyproject.toml)
+duckdb==1.3.2
+    # via corrbound (pyproject.toml)
+fonttools==4.66.0
+    # via matplotlib
+immutabledict==4.3.1
+    # via ortools
+joblib==1.5.1
+    # via corrbound (pyproject.toml)
+kiwisolver==1.5.1
+    # via matplotlib
+matplotlib==3.10.1
+    # via
+    #   corrbound (pyproject.toml)
+    #   seaborn
+numpy==1.26.4
+    # via
+    #   corrbound (pyproject.toml)
+    #   contourpy
+    #   matplotlib
+    #   ortools
+    #   pandas
+    #   scipy
+    #   seaborn
+ortools==9.11.4210
+    # via corrbound (pyproject.toml)
+packaging==26.3
+    # via matplotlib
+pandas==2.2.3
+    # via
+    #   corrbound (pyproject.toml)
+    #   ortools
+    #   seaborn
+pillow==12.3.0
+    # via matplotlib
+protobuf==5.26.1
+    # via ortools
+psycopg2-binary==2.9.10
+    # via corrbound (pyproject.toml)
+pyparsing==3.3.3
+    # via matplotlib
+python-dateutil==2.9.0.post0
+    # via
+    #   matplotlib
+    #   pandas
+pytz==2026.3.post1
+    # via pandas
+scipy==1.15.3
+    # via corrbound (pyproject.toml)
+seaborn==0.13.2
+    # via corrbound (pyproject.toml)
+setuptools==80.9.0
+    # via corrbound (pyproject.toml)
+six==1.17.0
+    # via python-dateutil
+sqlparse==0.5.3
+    # via corrbound (pyproject.toml)
+tqdm==4.67.1
+    # via corrbound (pyproject.toml)
+tzdata==2026.4
+    # via pandas

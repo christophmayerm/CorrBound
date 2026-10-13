@@ -1,20 +1,47 @@
+// corrbound_parallel -- C++ HiGHS timing runner for the CorrBound / LpBound LPs.
+//
+// Reads pre-exported LPs (one per subquery; JSON format in docs/LP_JSON_FORMAT.md),
+// then times LP build + solve with HiGHS:
+//   --parallel     all subqueries of a query solved concurrently (OpenMP), one
+//                  wall-clock total per (query, run)            -> Table 1 "LP" time
+//   --sequential   every subquery solved one after another, build/solve time and
+//                  the estimate per (query, run, subquery)      -> parity with Python
+//   --full-queries one LP per query (files without the _subq_ suffix)
+//
+// Based on the LpBound artifact's lpbound_parallel.cpp. The timing methodology is unchanged:
+// thread-local warm Highs instance (presolve off, logging off) reused across LPs,
+// only the in-memory CSR build + passModel + Highs::run() is inside the
+// std::chrono::steady_clock timer (JSON parsing is not), run 0 is a discarded
+// warm-up. Changes in this port: benchmark/query ids are discovered from the
+// input directory instead of a hard-coded list, a hard-coded query skip became
+// --skip, --n-runs is configurable, objective coefficients are read as doubles,
+// ns counters are 64-bit, and --sequential writes the estimate (2^objective)
+// with full precision under a header that matches the columns.
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <map>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include <omp.h>
+
 #include "Highs.h"
 #include <nlohmann/json.hpp>
 using json = nlohmann::json;
-#include <vector>
-#include <chrono>
-#include <unordered_map>
-#include <cstring>
-#include <map>
-
-std::vector<std::string> benchmarks = {"stats"};
-std::map<std::string, int> benchmark_number_of_queries = {
-    {"stats", 146},
-    //{"jobjoin", 33},
-    //{"joblight", 70}
-};
+namespace fs = std::filesystem;
 
 // Thread-local storage for solver instances and memory buffers
 thread_local Highs* tl_highs = nullptr;
@@ -39,43 +66,49 @@ void initialize_thread_local_resources() {
         tl_highs->setOptionValue("log_to_console", false);
         tl_highs->setOptionValue("write_solution_to_file", false);
         tl_highs->setOptionValue("message_level", 0);
-        
+
         // Pre-allocate memory buffers with reasonable capacity
         tl_start.reserve(1000);
         tl_index.reserve(10000);
         tl_values.reserve(10000);
-        
+
         // Pre-allocate LP vectors
         tl_col_cost.reserve(1000);
         tl_col_lower.reserve(1000);
         tl_col_upper.reserve(1000);
         tl_row_lower.reserve(1000);
         tl_row_upper.reserve(1000);
-        
+
         tl_initialized = true;
     }
 }
 
-// Cleanup function for thread-local resources
-void cleanup_thread_local_resources() {
-    if (tl_highs) {
-        delete tl_highs;
-        tl_highs = nullptr;
-    }
-    tl_initialized = false;
-}
+// One LP as loaded from the four JSON files (in memory, outside any timer).
+struct LpData {
+    std::vector<std::unordered_map<int, double>> shannon;  // rows: A.h >= 0
+    std::vector<std::unordered_map<int, double>> stat;     // rows: 0 <= A.h <= rhs, rhs under key -1
+    std::unordered_map<int, std::string> variables;        // idx -> name (only its size is used)
+    std::unordered_map<int, double> objective;             // idx -> coefficient (maximize)
+};
 
-double naive_build_and_solve(
-    const std::vector<std::unordered_map<int, double>>& submod_monoton_constraints,
-    const std::vector<std::unordered_map<int, double>>& stat_constr,
-    const std::unordered_map<int, std::string>& variables,
-    int query_id,
-    int run_id) {
+struct SolveResult {
+    double objective;      // log2 of the bound
+    bool optimal;
+    int64_t build_ns;
+    int64_t solve_ns;
+};
+
+SolveResult naive_build_and_solve(const LpData& d) {
+    const auto& submod_monoton_constraints = d.shannon;
+    const auto& stat_constr = d.stat;
+
+    // start build time
+    std::chrono::steady_clock::time_point begin_build = std::chrono::steady_clock::now();
 
     // Ensure thread-local resources are initialized
     initialize_thread_local_resources();
 
-    int num_vars = variables.size();
+    int num_vars = d.variables.size();
     int num_submod_monoton = submod_monoton_constraints.size();
     int num_stat_constr = stat_constr.size();
     int total_rows = num_submod_monoton + num_stat_constr;
@@ -86,23 +119,26 @@ double naive_build_and_solve(
         estimated_nonzeros += constraint.size();
     }
     for (const auto& constraint : stat_constr) {
-        estimated_nonzeros += constraint.size() - 1; // -1 for RHS key
+        estimated_nonzeros += constraint.size() - 1;  // -1 for RHS key
     }
 
     // Clear and reuse existing model
     tl_highs->clearModel();
-    
+
     HighsLp lp;
-    
+
     lp.num_col_ = num_vars;
     lp.num_row_ = total_rows;
 
     lp.offset_ = 0.0;
-    
-    // Use pre-allocated vectors instead of assign() - much faster
+
+    // set cost: objective_function map: keys are indices and values are coefficients
+    tl_col_cost.clear();
     tl_col_cost.resize(num_vars);
     std::fill(tl_col_cost.begin(), tl_col_cost.end(), 0.0);
-    tl_col_cost[num_vars - 1] = 1.0;  // Joint entropy variable
+    for (const auto& [var_id, coeff] : d.objective) {
+        tl_col_cost[var_id] = coeff;  // ids validated at load time
+    }
     lp.col_cost_ = tl_col_cost;
 
     lp.sense_ = ObjSense::kMaximize;
@@ -112,12 +148,12 @@ double naive_build_and_solve(
     tl_col_upper.resize(num_vars);
     tl_row_lower.resize(total_rows);
     tl_row_upper.resize(total_rows);
-    
+
     std::fill(tl_col_lower.begin(), tl_col_lower.end(), 0.0);
     std::fill(tl_col_upper.begin(), tl_col_upper.end(), 1e30);
     std::fill(tl_row_lower.begin(), tl_row_lower.end(), 0.0);
     std::fill(tl_row_upper.begin(), tl_row_upper.end(), 1e30);
-    
+
     lp.col_lower_ = tl_col_lower;
     lp.col_upper_ = tl_col_upper;
     lp.row_lower_ = tl_row_lower;
@@ -137,10 +173,9 @@ double naive_build_and_solve(
 
     // Process submodular monotonicity constraints
     for (const auto& constraint : submod_monoton_constraints) {
-        // Reserve space for this constraint
         tl_index.reserve(tl_index.size() + constraint.size());
         tl_values.reserve(tl_values.size() + constraint.size());
-        
+
         for (const auto& [var_id, coeff] : constraint) {
             tl_index.push_back(var_id);
             tl_values.push_back(coeff);
@@ -150,15 +185,14 @@ double naive_build_and_solve(
     }
 
     // Process statistical constraints
-    for (size_t i = 0; i < num_stat_constr; ++i) {
+    for (int i = 0; i < num_stat_constr; ++i) {
         const auto& constraint = stat_constr[i];
         lp.row_upper_[num_submod_monoton + i] = constraint.at(-1);  // RHS
-        
-        // Reserve space for this constraint (excluding RHS)
+
         int constraint_size = constraint.size() - 1;
         tl_index.reserve(tl_index.size() + constraint_size);
         tl_values.reserve(tl_values.size() + constraint_size);
-        
+
         for (const auto& [var_id, coeff] : constraint) {
             if (var_id != -1) {
                 tl_index.push_back(var_id);
@@ -175,216 +209,323 @@ double naive_build_and_solve(
 
     tl_highs->passModel(lp);
 
-    HighsStatus solveStatus = tl_highs->run();
+    // end build time
+    std::chrono::steady_clock::time_point end_build = std::chrono::steady_clock::now();
+    int64_t build_time = std::chrono::duration_cast<std::chrono::nanoseconds>(end_build - begin_build).count();
+
+    // start solve time
+    std::chrono::steady_clock::time_point begin_solve = std::chrono::steady_clock::now();
+
+    tl_highs->run();
 
     const HighsInfo& info = tl_highs->getInfo();
-    return info.objective_function_value;
+
+    // end solve time
+    std::chrono::steady_clock::time_point end_solve = std::chrono::steady_clock::now();
+    int64_t solve_time = std::chrono::duration_cast<std::chrono::nanoseconds>(end_solve - begin_solve).count();
+
+    bool optimal = tl_highs->getModelStatus() == HighsModelStatus::kOptimal;
+    return {info.objective_function_value, optimal, build_time, solve_time};
+}
+
+// ------------------------------------------------------------------ loading
+
+[[noreturn]] void fail(const std::string& msg) {
+    std::cerr << "corrbound_parallel: error: " << msg << std::endl;
+    std::exit(1);
+}
+
+json read_json(const fs::path& p) {
+    std::ifstream f(p);
+    if (!f.is_open()) fail("cannot open " + p.string());
+    try {
+        return json::parse(f);
+    } catch (const std::exception& e) {
+        fail("cannot parse " + p.string() + ": " + e.what());
+    }
+}
+
+// suffix is "<q>_subq_<l>" (subquery LP) or "<q>" (full-query LP)
+LpData load_lp(const fs::path& dir, const std::string& suffix) {
+    LpData d;
+    json shannon = read_json(dir / ("shannon_optimized_" + suffix + ".json"));
+    json stats = read_json(dir / ("query_stats_ineq_" + suffix + ".json"));
+    json vars = read_json(dir / ("query_vars_" + suffix + ".json"));
+    json obj = read_json(dir / ("objective_function_" + suffix + ".json"));
+
+    for (const auto& [key, value] : vars.items()) d.variables[std::stoi(key)] = value.get<std::string>();
+    const int n = d.variables.size();
+    auto check = [&](int idx, const char* what) {
+        if (idx < 0 || idx >= n)
+            fail(std::string(what) + " of LP " + suffix + " in " + dir.string() + " references variable " +
+                 std::to_string(idx) + " but query_vars has " + std::to_string(n) + " entries (ids must be 0..n-1)");
+    };
+    for (int i = 0; i < n; ++i)
+        if (!d.variables.count(i)) fail("query_vars_" + suffix + ".json: variable ids are not 0.." + std::to_string(n - 1));
+
+    for (const auto& [key, value] : obj.items()) {
+        int idx = std::stoi(key);
+        check(idx, "objective_function");
+        d.objective[idx] = value.get<double>();
+    }
+    for (const auto& constraint : shannon) {
+        std::unordered_map<int, double> row;
+        for (const auto& [key, value] : constraint.at("variables").items()) {
+            int idx = std::stoi(key);
+            check(idx, "shannon_optimized");
+            row[idx] = value.get<double>();
+        }
+        d.shannon.push_back(std::move(row));
+    }
+    for (const auto& constraint : stats) {
+        std::unordered_map<int, double> row;
+        for (const auto& [key, value] : constraint.at("variables").items()) {
+            int idx = std::stoi(key);
+            check(idx, "query_stats_ineq");
+            row[idx] = value.get<double>();
+        }
+        row[-1] = constraint.at("rhs").get<double>();  // Store RHS with key -1
+        d.stat.push_back(std::move(row));
+    }
+    return d;
+}
+
+// Query ids q for which <dir>/<prefix><q><suffix> exists, ascending.
+std::vector<int> discover_ids(const fs::path& dir, const std::string& prefix, const std::string& suffix) {
+    std::vector<int> ids;
+    std::regex re("^" + prefix + "([0-9]+)" + std::regex_replace(suffix, std::regex(R"(\.)"), R"(\.)") + "$");
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        std::smatch m;
+        std::string name = e.path().filename().string();
+        if (std::regex_match(name, m, re)) ids.push_back(std::stoi(m[1]));
+    }
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
+std::set<int> parse_id_list(const std::string& s) {
+    std::set<int> out;
+    std::stringstream ss(s);
+    std::string tok;
+    while (std::getline(ss, tok, ','))
+        if (!tok.empty()) out.insert(std::stoi(tok));
+    return out;
+}
+
+void print_help(const char* argv0) {
+    std::cout <<
+        "Usage: " << argv0 << " [MODE] --input-dir DIR [OPTIONS]\n"
+        "\n"
+        "Times HiGHS LP build+solve over pre-exported LPs (format: docs/LP_JSON_FORMAT.md).\n"
+        "\n"
+        "Modes:\n"
+        "  --parallel, -p       all subqueries of a query in parallel (OpenMP, OMP_NUM_THREADS);\n"
+        "                       CSV: query_id,run_id,total_time_ns\n"
+        "  --sequential, -s     (default) subqueries one by one;\n"
+        "                       CSV: query_id,run_id,lattice,build_ns,solve_ns,estimate\n"
+        "  --full-queries, -f   one LP per query (files <kind>_<q>.json, no _subq_);\n"
+        "                       CSV: query_id,run_id,build_ns,solve_ns,estimate\n"
+        "\n"
+        "Options:\n"
+        "  --input-dir DIR      input root (default ./input_data). LP files are read from\n"
+        "                       DIR/<benchmark>/ if --benchmark is given; otherwise from DIR itself\n"
+        "                       if it holds lattice_points_<q>.txt (or <kind>_<q>.json for\n"
+        "                       --full-queries), else from its only sub-directory that does.\n"
+        "  --benchmark NAME     benchmark sub-directory of --input-dir (e.g. joblight, stats)\n"
+        "  --output-dir DIR     output directory, created if missing (default ./output)\n"
+        "  --tag NAME           output file is DIR/lp_<tag>_<parallel|sequential|full_queries>.csv\n"
+        "                       (default tag: the benchmark name)\n"
+        "  --output-file PATH   write the CSV to PATH instead\n"
+        "  --n-queries N        only query ids 1..N\n"
+        "  --skip IDS           comma-separated query ids to skip (e.g. 29,31)\n"
+        "  --n-runs N           runs per query (default 5); run 0 is a warm-up and not written\n"
+        "  --warmup-pass        before timing, solve every LP of every query once (untimed; in\n"
+        "                       --parallel mode with the same OpenMP loop). Removes the cold-start\n"
+        "                       outliers of the first query(s); off by default = original method.\n"
+        "  --help, -h           this help\n"
+        "\n"
+        "estimate = 2^objective (the LP maximises sum(coef*h) with h in log2 units); 'nan' if\n"
+        "HiGHS did not report an optimal solution. Times are steady_clock nanoseconds.\n";
 }
 
 int main(int argc, char* argv[]) {
-    bool parallel_mode = false;
-    std::string input_data_dir = "./input_data";  // default
-    std::string output_dir = "./output";          // default
-    std::string type = "corrbound-de";
-    
-    // Parse command line arguments
+    enum ExecutionMode { SEQUENTIAL, PARALLEL, FULL_QUERIES };
+    ExecutionMode exec_mode = SEQUENTIAL;
+    std::string input_dir = "./input_data";
+    std::string output_dir = "./output";
+    std::string benchmark, output_tag, output_file;
+    int n_queries = -1;
+    int n_runs = 5;
+    bool warmup_pass = false;
+    std::set<int> skip;
+
+    auto need = [&](int& i, const char* opt) -> std::string {
+        if (i + 1 >= argc) fail(std::string(opt) + " requires a value");
+        return argv[++i];
+    };
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--parallel") == 0 || strcmp(argv[i], "-p") == 0) {
-            parallel_mode = true;
-        } else if (strcmp(argv[i], "--sequential") == 0 || strcmp(argv[i], "-s") == 0) {
-            parallel_mode = false;
-        } else if (strcmp(argv[i], "--input-dir") == 0) {
-            if (i + 1 < argc) {
-                input_data_dir = argv[++i];
-            } else {
-                std::cerr << "Error: --input-dir requires a directory path" << std::endl;
-                return 1;
-            }
-        } else if (strcmp(argv[i], "--output-dir") == 0) {
-            if (i + 1 < argc) {
-                output_dir = argv[++i];
-            } else {
-                std::cerr << "Error: --output-dir requires a directory path" << std::endl;
-                return 1;
-            }
-        } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            std::cout << "Usage: " << argv[0] << " [OPTIONS]" << std::endl;
-            std::cout << "Options:" << std::endl;
-            std::cout << "  --parallel, -p          : Run in parallel mode" << std::endl;
-            std::cout << "  --sequential, -s        : Run in sequential mode (default)" << std::endl;
-            std::cout << "  --input-dir <path>      : Input data directory path" << std::endl;
-            std::cout << "  --output-dir <path>     : Output directory path" << std::endl;
-            std::cout << "  --help, -h              : Show this help message" << std::endl;
-            return 0;
+        const char* a = argv[i];
+        if (!strcmp(a, "--parallel") || !strcmp(a, "-p")) exec_mode = PARALLEL;
+        else if (!strcmp(a, "--sequential") || !strcmp(a, "-s")) exec_mode = SEQUENTIAL;
+        else if (!strcmp(a, "--full-queries") || !strcmp(a, "-f")) exec_mode = FULL_QUERIES;
+        else if (!strcmp(a, "--input-dir")) input_dir = need(i, a);
+        else if (!strcmp(a, "--output-dir")) output_dir = need(i, a);
+        else if (!strcmp(a, "--output-file")) output_file = need(i, a);
+        else if (!strcmp(a, "--benchmark")) benchmark = need(i, a);
+        else if (!strcmp(a, "--tag")) output_tag = need(i, a);
+        else if (!strcmp(a, "--n-queries")) n_queries = std::atoi(need(i, a).c_str());
+        else if (!strcmp(a, "--n-runs")) n_runs = std::atoi(need(i, a).c_str());
+        else if (!strcmp(a, "--skip")) skip = parse_id_list(need(i, a));
+        else if (!strcmp(a, "--warmup-pass")) warmup_pass = true;
+        else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { print_help(argv[0]); return 0; }
+        else fail(std::string("unknown argument ") + a + " (see --help)");
+    }
+    if (n_runs < 2) fail("--n-runs must be >= 2 (run 0 is a discarded warm-up)");
+
+    // ---- resolve the directory holding the LP files
+    const bool full = exec_mode == FULL_QUERIES;
+    const std::string id_prefix = full ? "query_vars_" : "lattice_points_";
+    const std::string id_suffix = full ? ".json" : ".txt";
+    fs::path data_dir;
+    if (!benchmark.empty()) {
+        data_dir = fs::path(input_dir) / benchmark;
+        if (!fs::is_directory(data_dir)) fail("benchmark directory " + data_dir.string() + " does not exist");
+    } else if (!discover_ids(input_dir, id_prefix, id_suffix).empty()) {
+        data_dir = input_dir;
+        benchmark = fs::absolute(data_dir).lexically_normal().filename().string();
+        if (benchmark.empty()) benchmark = fs::absolute(data_dir).lexically_normal().parent_path().filename().string();
+    } else {
+        std::vector<fs::path> cands;
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(input_dir, ec))
+            if (e.is_directory() && !discover_ids(e.path(), id_prefix, id_suffix).empty()) cands.push_back(e.path());
+        if (ec) fail("cannot read --input-dir " + input_dir);
+        if (cands.size() != 1)
+            fail("cannot infer the benchmark directory under " + input_dir + " (" + std::to_string(cands.size()) +
+                 " candidates); pass --benchmark NAME");
+        data_dir = cands[0];
+        benchmark = data_dir.filename().string();
+    }
+
+    std::vector<int> query_ids;
+    for (int q : discover_ids(data_dir, id_prefix, id_suffix))
+        if ((n_queries <= 0 || q <= n_queries) && !skip.count(q)) query_ids.push_back(q);
+    if (query_ids.empty()) fail("no queries found in " + data_dir.string());
+
+    const std::string mode_str = exec_mode == PARALLEL ? "parallel" : full ? "full_queries" : "sequential";
+    if (output_file.empty()) {
+        std::string tag = output_tag.empty() ? benchmark : output_tag;
+        output_file = (fs::path(output_dir) / ("lp_" + tag + "_" + mode_str + ".csv")).string();
+    }
+    if (fs::path(output_file).has_parent_path()) fs::create_directories(fs::path(output_file).parent_path());
+
+    std::cout << "mode=" << mode_str << " benchmark=" << benchmark << " data_dir=" << data_dir.string()
+              << " queries=" << query_ids.size() << " n_runs=" << n_runs
+              << " omp_threads=" << omp_get_max_threads() << " warmup_pass=" << warmup_pass
+              << " highs=" << highsVersion() << std::endl;
+
+    // ---- load all LPs (outside of any timer)
+    std::map<int, std::vector<LpData>> lps;  // query id -> subquery LPs
+    size_t n_lps = 0;
+    auto t_load = std::chrono::steady_clock::now();
+    for (int q : query_ids) {
+        const std::string qs = std::to_string(q);
+        if (full) {
+            lps[q].push_back(load_lp(data_dir, qs));
         } else {
-            std::cerr << "Unknown argument: " << argv[i] << std::endl;
-            std::cerr << "Use --help for usage information." << std::endl;
-            return 1;
+            std::ifstream f(data_dir / ("lattice_points_" + qs + ".txt"));
+            int n_lattice = -1;
+            if (!(f >> n_lattice) || n_lattice < 0) fail("bad lattice_points_" + qs + ".txt in " + data_dir.string());
+            lps[q].reserve(n_lattice);
+            for (int l = 0; l < n_lattice; ++l) lps[q].push_back(load_lp(data_dir, qs + "_subq_" + std::to_string(l)));
+        }
+        n_lps += lps[q].size();
+    }
+    double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load).count();
+    std::cout << "loaded " << n_lps << " LPs in " << std::fixed << std::setprecision(2) << load_s << " s" << std::endl;
+
+    std::ofstream out(output_file);
+    if (!out.is_open()) fail("cannot write " + output_file);
+    out << std::setprecision(17);
+    if (exec_mode == PARALLEL) out << "query_id,run_id,total_time_ns\n";
+    else if (full) out << "query_id,run_id,build_ns,solve_ns,estimate\n";
+    else out << "query_id,run_id,lattice,build_ns,solve_ns,estimate\n";
+
+    auto estimate_of = [](const SolveResult& r) { return r.optimal ? std::exp2(r.objective) : std::nan(""); };
+    size_t n_not_optimal = 0;
+    std::vector<std::pair<int, double>> per_query_ms;  // (query, median over timed runs of the per-run total)
+
+    // Pre-initialize thread-local resources of the main thread outside timing loops
+    // (OpenMP workers initialise lazily inside run 0, which is discarded).
+    initialize_thread_local_resources();
+
+    if (warmup_pass) {
+        for (int q : query_ids) {
+            const auto& sub = lps[q];
+            const int n_sub = sub.size();
+            if (exec_mode == PARALLEL) {
+                #pragma omp parallel for
+                for (int l = 0; l < n_sub; l++) naive_build_and_solve(sub[l]);
+            } else {
+                for (int l = 0; l < n_sub; l++) naive_build_and_solve(sub[l]);
+            }
         }
     }
-    
-    std::cout << "Running in " << (parallel_mode ? "parallel" : "sequential") << " mode" << std::endl;
-    std::cout << "Input data directory: " << input_data_dir << std::endl;
-    std::cout << "Output directory: " << output_dir << std::endl;
 
-    int n_runs = 10;
-
-
-    for (const auto& benchmark : benchmarks) {
-        int n_queries = benchmark_number_of_queries[benchmark];
-
-        std::string outputfile;
-        if (parallel_mode) {
-            outputfile = output_dir + "/runtimes_" + benchmark + "_lpbound_optimized_full_lattice_parallel.txt";
-        } else {
-            outputfile = output_dir + "/runtimes_" + benchmark + "_lpbound_optimized_full_lattice_sequential.txt";
-        }
-
-        std::ofstream out(outputfile);
-
-        if (parallel_mode) {
-            out << "query_id,run_id,total_time" << std::endl;
-        } else {
-            out << "query_id,run_id,lattice,runtime,estimate" << std::endl;
-        }
-
-        std::cout << "Starting to construct the lp models ..." << std::endl;
-        std::cout << "Loading the data." << std::endl;
-        // Pre-load all data
-        std::vector<int> num_lattice_points(n_queries+1);
-        std::vector<std::vector<std::vector<std::unordered_map<int, double>>>> all_submod_monoton_constraints(n_queries+1);
-        std::vector<std::vector<std::vector<std::unordered_map<int, double>>>> all_stat_constr(n_queries+1);
-        std::vector<std::vector<std::unordered_map<int, std::string>>> all_variables(n_queries+1);
-
-        for (int i = 1; i <= n_queries; i++) {
-            std::string query_id = std::to_string(i);
-            // jobjoin queries 29 and 31 were excluded from other experiments
-            if (benchmark == "jobjoin" && (i == 29 || i == 31)) {
-                continue;
-            }
-
-            std::string filenameLattice = input_data_dir + "/" + benchmark + "/" + type + "/full_lattice/lattice_points_" + query_id + ".txt";
-            std::ifstream file(filenameLattice);
-            file >> num_lattice_points[i];
-            file.close();
-
-            all_submod_monoton_constraints[i].resize(num_lattice_points[i]);
-            all_stat_constr[i].resize(num_lattice_points[i]);
-            all_variables[i].resize(num_lattice_points[i]);
-        
-            for (int l = 0; l < num_lattice_points[i]; ++l) {
-                // std::cout << "Query: " << i << " Lattice: " << l << std::endl;
-                std::string filenameSubmodMonoton = input_data_dir + "/" + benchmark + "/" + type + "/full_lattice/shannon_optimized_" + query_id + "_subq_" + std::to_string(l) + ".json";
-                std::string filenameStatConstr = input_data_dir + "/" + benchmark + "/" + type + "/full_lattice/query_stats_ineq_" + query_id + "_subq_" + std::to_string(l) + ".json";
-                std::string filenameVariables = input_data_dir + "/" + benchmark + "/" + type + "/full_lattice/query_vars_" + query_id + "_subq_" + std::to_string(l) + ".json";
-
-                std::ifstream f_submod_monoton(filenameSubmodMonoton);
-                std::ifstream f_stat_constr(filenameStatConstr);
-                std::ifstream f_variables(filenameVariables);
-
-                // std::cout << "Parsing shannon" << std::endl;
-                json submod_monoton_constraints_q = json::parse(f_submod_monoton);
-                // std::cout << "Parsing statistics" << std::endl;
-                json stat_constr_q = json::parse(f_stat_constr);
-                // std::cout << "Parsing variables" << std::endl;
-                json variables_q = json::parse(f_variables);
-
-                // Convert json to unordered_map
-                for (const auto& constraint : submod_monoton_constraints_q) {
-                    std::unordered_map<int, double> constraint_map;
-                    for (const auto& [key, value] : constraint["variables"].items()) {
-                        constraint_map[std::stoi(key)] = value.get<double>();
-                    }
-                    all_submod_monoton_constraints[i][l].push_back(constraint_map);
+    for (int q : query_ids) {
+        const auto& sub = lps[q];
+        const int n_sub = sub.size();
+        std::vector<double> run_totals;
+        for (int j = 0; j < n_runs; j++) {
+            if (exec_mode == PARALLEL) {
+                std::vector<SolveResult> res(n_sub);
+                std::chrono::steady_clock::time_point begin_total = std::chrono::steady_clock::now();
+                #pragma omp parallel for
+                for (int l = 0; l < n_sub; l++) {
+                    res[l] = naive_build_and_solve(sub[l]);
                 }
-
-                for (const auto& constraint : stat_constr_q) {
-                    std::unordered_map<int, double> constraint_map;
-                    for (const auto& [key, value] : constraint["variables"].items()) {
-                        constraint_map[std::stoi(key)] = value.get<double>();
-                    }
-                    constraint_map[-1] = constraint["rhs"].get<double>();  // Store RHS with key -1
-                    all_stat_constr[i][l].push_back(constraint_map);
+                std::chrono::steady_clock::time_point end_total = std::chrono::steady_clock::now();
+                int64_t total_time = std::chrono::duration_cast<std::chrono::nanoseconds>(end_total - begin_total).count();
+                if (j != 0) {
+                    out << q << "," << j << "," << total_time << "\n";
+                    run_totals.push_back(total_time / 1e6);
+                    for (const auto& r : res) n_not_optimal += !r.optimal;
                 }
-
-                for (const auto& [key, value] : variables_q.items()) {
-                    all_variables[i][l][std::stoi(key)] = value.get<std::string>();
-                }
-            }
-        }
-        std::cout << "Finished loading data" << std::endl;
-
-        if (parallel_mode) {
-            std::cout << "Running full lattice in parallel" << std::endl;
-            // open new file for parallel results (estimates)
-            //std::string outputfile_estimates = output_dir + "/estimates_" + benchmark + "_lpbound_optimized_full_lattice_parallel.txt";
-            //std::ofstream out_estimates(outputfile_estimates);
-            //out_estimates << "query_id,run_id,lattice,estimate" << std::endl;
-
-            // Pre-initialize thread-local resources outside timing loops
-            // #pragma omp parallel
-            {
-                initialize_thread_local_resources();
-            }
-            
-            for (int i = 1; i <= n_queries; i++) {
-                if (benchmark == "jobjoin" && (i == 29 || i == 31)) {
-                    continue;
-                }
-                for (int j = 0; j < n_runs; j++) {
-                    std::chrono::steady_clock::time_point begin_total = std::chrono::steady_clock::now();
-                    double results = 0.0;
-                    #pragma omp parallel for
-                    for (int l = 0; l < num_lattice_points[i]; l++) {
-                        results = naive_build_and_solve(
-                            all_submod_monoton_constraints[i][l],
-                            all_stat_constr[i][l],
-                            all_variables[i][l],
-                            i,
-                            l
-                        );
-                        //out_estimates << i << "," << j << "," << l << "," << results << std::endl;
-                        // std::cout << "Query: " << i << " Lattice: " << l << " Results: " << results << std::endl;
-                    }
-
-                    std::chrono::steady_clock::time_point end_total = std::chrono::steady_clock::now();
-                    int total_time = std::chrono::duration_cast<std::chrono::nanoseconds>(end_total - begin_total).count();
-
+            } else {
+                int64_t run_total = 0;
+                for (int l = 0; l < n_sub; l++) {
+                    SolveResult r = naive_build_and_solve(sub[l]);
                     if (j != 0) {
-                        out << i << "," << j << "," << total_time << std::endl;
+                        if (full) out << q << "," << j << "," << r.build_ns << "," << r.solve_ns << "," << estimate_of(r) << "\n";
+                        else out << q << "," << j << "," << l << "," << r.build_ns << "," << r.solve_ns << "," << estimate_of(r) << "\n";
+                        n_not_optimal += !r.optimal;
+                        if (!r.optimal && j == 1)
+                            std::cerr << "warning: query " << q << (full ? "" : " subquery " + std::to_string(l))
+                                      << ": HiGHS status '" << tl_highs->modelStatusToString(tl_highs->getModelStatus())
+                                      << "', estimate written as nan" << std::endl;
                     }
+                    run_total += r.build_ns + r.solve_ns;
                 }
-            }
-        } else {
-            std::cout << "Running full lattice sequentially" << std::endl;
-            
-            // Pre-initialize thread-local resources outside timing loops
-            initialize_thread_local_resources();
-            
-            for (int i = 1; i <= n_queries; i++) {
-                if (benchmark == "jobjoin" && (i == 29 || i == 31)) {
-                    continue;
-                }
-                for (int j = 0; j < n_runs; j++) {
-                    for (int l = 0; l < num_lattice_points[i]; l++) {
-                        std::chrono::steady_clock::time_point begin_total = std::chrono::steady_clock::now();
-                        double results = naive_build_and_solve(
-                            all_submod_monoton_constraints[i][l],
-                            all_stat_constr[i][l],
-                            all_variables[i][l],
-                            i,
-                            l
-                        );
-                        std::chrono::steady_clock::time_point end_total = std::chrono::steady_clock::now();
-                        int total_time = std::chrono::duration_cast<std::chrono::nanoseconds>(end_total - begin_total).count();
-                        if (j != 0) {
-                            out << i << "," << j << "," << l << "," << total_time << "," << results << std::endl;
-                        }
-                    }
-                }
+                if (j != 0) run_totals.push_back(run_total / 1e6);
             }
         }
+        std::sort(run_totals.begin(), run_totals.end());
+        per_query_ms.push_back({q, run_totals[run_totals.size() / 2]});
     }
+    out.close();
 
+    // ---- short summary on stdout
+    double mean_ms = 0.0;
+    for (const auto& [q, ms] : per_query_ms) mean_ms += ms;
+    mean_ms /= per_query_ms.size();
+    std::cout << std::setprecision(3);
+    std::cout << "per-query median over timed runs of the "
+              << (exec_mode == PARALLEL ? "parallel wall-clock total" : "sum of build+solve over its LPs") << " [ms]:";
+    for (size_t i = 0; i < per_query_ms.size(); ++i)
+        std::cout << (i % 8 == 0 ? "\n  " : "  ") << "q" << per_query_ms[i].first << "=" << per_query_ms[i].second;
+    std::cout << "\nmean over " << per_query_ms.size() << " queries: " << mean_ms << " ms" << std::endl;
+    if (n_not_optimal) std::cerr << "warning: " << n_not_optimal << " timed solves were not optimal" << std::endl;
+    std::cout << "wrote " << output_file << std::endl;
     return 0;
 }

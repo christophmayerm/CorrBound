@@ -1,0 +1,291 @@
+{
+ "benchmark": "stats",
+ "R": "15000",
+ "n_queries": 146,
+ "n_queries_measured": 146,
+ "query_ids": "1..146",
+ "quick": false,
+ "tensor_variant": "all",
+ "inner_products": {
+  "relation_subsets_total": 1832,
+  "native_2way_total": 4132,
+  "native_kway_total": 11021,
+  "python_total": 16181,
+  "note": "per query: relation subsets = DotProdStats entries; native = 2-way SVD dots and k>=3 products computed (candidate combinations, duplicate candidates merged); python = candidate combinations the Python path evaluates"
+ },
+ "method": {
+  "native": "libcorrnative.so nt_fetch, best-of-5 per query and per phase (C CLOCK_MONOTONIC timers); corr norms (corr_ms): in-memory CorrNormIndex (corrbound.native.corr_index, Python dicts), checked equal to the DuckDB fetch_corr_norms (corr_duckdb_ms) on every query; best-of-N",
+  "paper_path": "paper_path_measured = Python implementation wall time including Python overhead: Python sqlparse parse, DuckDB fetch_statistics_for_query, CompressedTensor.fetch_tensor_estimates (gip_ms = its dot_product_estimation_time timer), fetch_corr_norms; best-of-3 per query and step, in a pass right after the native passes (same process, same load)",
+  "lp": "C++ HiGHS corrbound_parallel --parallel --warmup-pass: per query, wall time to build+solve all its subquery LPs in parallel; median over 10 runs per invocation, min over 3 invocations; the same LPs (exported from the paper path) serve both paths",
+  "total_ms": "per query: optimized = best nt_fetch call (parse+fetch+GIP) + corr + LP(parallel); paper path = parse + fetch + GIP(paper metric) + corr + LP(parallel); then mean/median over queries. The optimized total is a sum of separately timed parts: it EXCLUDES the Python JoinGraph parse that the corr-norm lookup and the LP construction still need (python_joingraph_parse_for_lp_ms) and the LP construction in Python (the timed LPs are the exported JSONs of the paper path); a single NativeEstimator.estimate() call from Python therefore takes several ms"
+ },
+ "threads": {
+  "native_omp": 8,
+  "lp_omp": 8,
+  "choice": "explicit",
+  "OPENBLAS_NUM_THREADS": "1"
+ },
+ "machine": {
+  "cpu": "x86_64",
+  "nproc": 48,
+  "host": "dast-cpu02"
+ },
+ "load": {
+  "before": {
+   "loadavg_1_5_15": [
+    1.61,
+    0.64,
+    1.08
+   ],
+   "uptime": "14:22:14 up 142 days, 55 min,  0 user,  load average: 1.61, 0.64, 1.08",
+   "time": "2026-09-24 14:22:14"
+  },
+  "after_passes": {
+   "native timing": {
+    "loadavg_1_5_15": [
+     1.56,
+     0.65,
+     1.08
+    ],
+    "uptime": "14:22:17 up 142 days, 55 min,  0 user,  load average: 1.56, 0.65, 1.08",
+    "time": "2026-09-24 14:22:17"
+   },
+   "native estimate + corr norms": {
+    "loadavg_1_5_15": [
+     1.52,
+     0.66,
+     1.08
+    ],
+    "uptime": "14:22:21 up 142 days, 55 min,  0 user,  load average: 1.52, 0.66, 1.08",
+    "time": "2026-09-24 14:22:21"
+   },
+   "paper path": {
+    "loadavg_1_5_15": [
+     1.41,
+     0.73,
+     1.09
+    ],
+    "uptime": "14:22:55 up 142 days, 56 min,  0 user,  load average: 1.41, 0.73, 1.09",
+    "time": "2026-09-24 14:22:55"
+   }
+  },
+  "after_lp": {
+   "loadavg_1_5_15": [
+    1.39,
+    0.76,
+    1.1
+   ],
+   "uptime": "14:23:12 up 142 days, 56 min,  0 user,  load average: 1.39, 0.76, 1.10",
+   "time": "2026-09-24 14:23:12"
+  },
+  "peak_load1": 1.61,
+  "saturated": false,
+  "note": "shared machine; timings are best-of-N per query, means are sensitive to load, medians are stable"
+ },
+ "lp": {
+  "status": "ok",
+  "json_dir": "/home/user/mayer/CorrBound-1/output/lp_json/stats/corrbound_d_R15000",
+  "highs": "mode=parallel benchmark=stats data_dir=/home/user/mayer/CorrBound-1/output/lp_json/stats/corrbound_d_R15000/stats queries=146 n_runs=11 omp_threads=8 warmup_pass=1 highs=1.7.2",
+  "runner_wall_s": 16.8,
+  "n_queries": 146,
+  "n_lps": 2577,
+  "runs_per_query": 10,
+  "invocations": 3,
+  "omp_threads": 8,
+  "mean_of_median_per_invocation_ms": [
+   0.7737,
+   0.7368,
+   0.7328
+  ],
+  "missing_queries": [],
+  "csv": "/home/user/mayer/CorrBound-1/results/reproduced/estimation_time_optimized/stats/lp_corrbound_d_stats_parallel.csv"
+ },
+ "inputs": {
+  "stat": {
+   "blob": "/home/user/mayer/CorrBound-1/output/native/stats/stat_index.bin",
+   "inputs": {
+    "/home/user/mayer/CorrBound-1/data/duckdb/stats_duckdb.db": [
+     143405056,
+     1790196490
+    ]
+   }
+  },
+  "tensor": {
+   "blob": "/home/user/mayer/CorrBound-1/output/native/stats/tensor_15000.bin",
+   "inputs": {
+    "/home/user/mayer/CorrBound-1/output/tensor_objs/dict_vectors_k_way_join_stats_15000.pkl": [
+     43990942,
+     1790245241
+    ],
+    "/home/user/mayer/CorrBound-1/output/tensor_objs/dict_vectors_two_way_join_stats.pkl": [
+     45236129,
+     1790245265
+    ]
+   }
+  }
+ },
+ "optimized_native": {
+  "parse_ms": {
+   "n": 146,
+   "mean": 0.010213,
+   "median": 0.00903,
+   "min": 0.002123,
+   "max": 0.020691
+  },
+  "fetch_ms": {
+   "n": 146,
+   "mean": 0.012401,
+   "median": 0.010073,
+   "min": 0.00199,
+   "max": 0.034133
+  },
+  "gip_ms": {
+   "n": 146,
+   "mean": 0.140606,
+   "median": 0.071439,
+   "min": 0.001141,
+   "max": 1.289506
+  },
+  "corr_ms": {
+   "n": 146,
+   "mean": 0.047528,
+   "median": 0.00179,
+   "min": 0.000866,
+   "max": 0.143554
+  },
+  "corr_duckdb_ms": {
+   "n": 146,
+   "mean": 3.221784,
+   "median": 0.001784,
+   "min": 0.000868,
+   "max": 10.21855
+  },
+  "corr_index_equal_to_duckdb": "146/146",
+  "parse_fetch_gip_ms": {
+   "n": 146,
+   "mean": 0.163721,
+   "median": 0.091457,
+   "min": 0.005305,
+   "max": 1.328102
+  },
+  "native_call_from_python_ms": {
+   "n": 146,
+   "mean": 0.176452,
+   "median": 0.103267,
+   "min": 0.014087,
+   "max": 1.363588
+  },
+  "lp_ms_parallel": {
+   "n": 146,
+   "mean": 0.723757,
+   "median": 0.34624,
+   "min": 0.117194,
+   "max": 3.89588
+  },
+  "total_ms": {
+   "n": 146,
+   "mean": 0.935006,
+   "median": 0.48847,
+   "min": 0.124662,
+   "max": 4.564389
+  },
+  "python_joingraph_parse_for_lp_ms": {
+   "n": 146,
+   "mean": 4.448201,
+   "median": 4.197075,
+   "min": 1.533795,
+   "max": 12.451785
+  },
+  "python_glop_lp_full_query_ms": {
+   "n": 146,
+   "mean": 3.804814,
+   "median": 2.659168,
+   "min": 0.873048,
+   "max": 30.742573
+  }
+ },
+ "estimates": {
+  "estimate_paper_source": "results/reproduced/accuracy_acyclic/stats/corrbound_d_stats_R15000.csv",
+  "estimate_paper_note": null,
+  "max_rel_diff_vs_estimate_paper": 9.757691829948036e-08,
+  "n_rel_diff_gt_1e-6_vs_estimate_paper": 0,
+  "max_rel_diff_vs_paper_path_same_run": 9.757691829948036e-08,
+  "n_rel_diff_gt_1e-6_vs_paper_path_same_run": 0,
+  "n_identical_vs_paper_path_same_run": 76
+ },
+ "load_seconds": {
+  "native_blobs_and_corr_index": 1.049,
+  "corr_index": 0.596,
+  "corr_index_rows": 21932,
+  "python_pickles": 0.069
+ },
+ "paper_path_measured": {
+  "parse_ms": {
+   "n": 146,
+   "mean": 3.897757,
+   "median": 3.744842,
+   "min": 1.413699,
+   "max": 6.758125
+  },
+  "fetch_ms": {
+   "n": 146,
+   "mean": 48.47103,
+   "median": 44.509187,
+   "min": 14.038786,
+   "max": 87.840598
+  },
+  "gip_ms": {
+   "n": 146,
+   "mean": 16.483663,
+   "median": 9.630203,
+   "min": 0.051022,
+   "max": 86.851835
+  },
+  "gip_wall_ms": {
+   "n": 146,
+   "mean": 17.250209,
+   "median": 10.087681,
+   "min": 0.104135,
+   "max": 90.83946
+  },
+  "corr_ms": {
+   "n": 146,
+   "mean": 3.986092,
+   "median": 0.006414,
+   "min": 0.002936,
+   "max": 11.794668
+  },
+  "glop_lp_ms_full_query_only": {
+   "n": 146,
+   "mean": 3.606954,
+   "median": 2.924019,
+   "min": 0.979455,
+   "max": 7.71245
+  },
+  "lp_ms_parallel": {
+   "n": 146,
+   "mean": 0.723757,
+   "median": 0.34624,
+   "min": 0.117194,
+   "max": 3.89588
+  },
+  "total_ms": {
+   "n": 146,
+   "mean": 73.5623,
+   "median": 61.639046,
+   "min": 15.635541,
+   "max": 185.520728
+  }
+ },
+ "speedup_mean_paper_over_native": {
+  "parse_ms": 381.65,
+  "fetch_ms": 3908.64,
+  "gip_ms": 117.23,
+  "corr_ms": 83.87,
+  "total_ms": 78.68
+ },
+ "paper_reported_table1_ms": {
+  "gip": 3.57,
+  "lp": 0.96
+ }
+}

@@ -1,6 +1,7 @@
 # pyright: reportMissingTypeStubs=false
 
 
+import os
 import time
 from duckdb import DuckDBPyConnection
 from corrbound.acyclic.dot_prod_stat_fetcher.dot_prod import compute_exact_join_size
@@ -16,6 +17,23 @@ from corrbound.tensor.k_way_approx import estimate_5_way_inner_product
 
 from corrbound.utils.types import AliasColPair, DotProdStats
 
+# Which predicate-conditioned degree vectors enter a generalized inner product (GIP).
+#   "all"            : every predicate of the relation (equality and range) and the unconstrained
+#                      vector are candidates for each join column; the GIP is the MIN over all
+#                      candidate combinations (each combination is an upper bound).
+#   "most_selective" : only the most selective predicate per join column (smallest l1 norm in the
+#                      norms table, MCV/RANGE rows only); one combination per GIP.
+# Select with CompressedTensor(..., variant=...) or the environment variable CORRBOUND_TENSOR_VARIANT.
+TENSOR_VARIANTS = ("all", "most_selective")
+DEFAULT_TENSOR_VARIANT = "all"
+
+
+def get_tensor_variant(variant: str | None = None) -> str:
+    v = variant or os.environ.get("CORRBOUND_TENSOR_VARIANT") or DEFAULT_TENSOR_VARIANT
+    if v not in TENSOR_VARIANTS:
+        raise ValueError(f"unknown tensor variant {v!r}; expected one of {TENSOR_VARIANTS}")
+    return v
+
 
 class CompressedTensor:
     """
@@ -26,9 +44,11 @@ class CompressedTensor:
         self,
         benchmark_schema: BenchmarkSchema,
         db_manager: DatabaseManager,
+        variant: str | None = None,
     ):
         self.benchmark_schema: BenchmarkSchema = benchmark_schema
         self.db_manager: DatabaseManager = db_manager
+        self.variant: str = get_tensor_variant(variant)
 
     def fetch_tensor_estimates(
         self,
@@ -160,7 +180,6 @@ class CompressedTensor:
             equality_predicates_2: list[EqualityPredicate] = join_graph.vertices[alias_2].equalities
             # inequality_predicates_2: list[InequalityPredicate] = join_graph.vertices[alias_2].inequalities
 
-            # TODO: iterate over all possible combinations of the predicates
             estimate_time: float = 0.0
 
             estimates: list[int] = [0]
@@ -281,7 +300,6 @@ class CompressedTensor:
             equality_predicates_3: list[EqualityPredicate] = join_graph.vertices[alias_3].equalities
             # inequality_predicates_3: list[InequalityPredicate] = join_graph.vertices[alias_3].inequalities
 
-            # TODO: iterate over all possible combinations of the predicates
 
             estimates: list[int] = []
             predicates_1 = [None]
@@ -464,7 +482,6 @@ class CompressedTensor:
             elif len(join_graph.vertices[alias_4].most_selective_predicates[join_attribute_4]) > 0:
                 predicates_4 = [join_graph.vertices[alias_4].most_selective_predicates[join_attribute_4][0]]
 
-            # TODO: iterate over all possible combinations of the predicates
             estimates: list[int] = []
             for pred_i_1, predicate_1 in enumerate(predicates_1):
                 for pred_i_2, predicate_2 in enumerate(predicates_2):
@@ -930,6 +947,8 @@ class CompressedTensor:
             predicates_4 = self._get_predicates_for_attribute(join_graph.vertices[alias_4], join_attribute_4)
             predicates_5 = self._get_predicates_for_attribute(join_graph.vertices[alias_5], join_attribute_5)
 
+            estimates: list[int] = []
+
             for predicate_1 in predicates_1:
                 for predicate_2 in predicates_2:
                     for predicate_3 in predicates_3:
@@ -971,7 +990,9 @@ class CompressedTensor:
                                     query_cache,  # Pass the shared cache!
                                 )
                                 estimate_time += runtime
+                                estimates.append(estimate)
 
+            estimate = min(estimates)  # take the min of the estimates
             results.append((join_pool_id, [alias_1, alias_2, alias_3, alias_4, alias_5], estimate))
 
         return results, estimate_time
@@ -1001,6 +1022,8 @@ class CompressedTensor:
             predicates_1 = self._get_predicates_for_attribute(join_graph.vertices[alias_1], join_attribute_1)
             predicates_2 = self._get_predicates_for_attribute(join_graph.vertices[alias_2], join_attribute_2)
 
+            estimates: list[float] = []
+
             for pred_1 in predicates_1:
                 for pred_2 in predicates_2:
                     # Extract predicate info efficiently
@@ -1021,13 +1044,17 @@ class CompressedTensor:
                         pred_is_mcv_2,
                     )
                     estimate_time += runtime
+                    estimates.append(estimate)
 
+            estimate = min(estimates)  # take the min of the estimates
             results.append((join_pool_id, [alias_1, alias_2], estimate))
 
         return results, estimate_time
 
     def _get_predicates_for_attribute(self, vertex, join_attribute: str) -> list:
-        """Helper to get predicates for an attribute efficiently"""
+        """Candidate predicates (None = unconstrained vector) for one join column of a vertex."""
+        if self.variant == "all":
+            return list(vertex.equalities) + list(vertex.inequalities) + [None]
         if join_attribute not in vertex.most_selective_predicates:
             return [None]
         elif len(vertex.most_selective_predicates[join_attribute]) > 0:
@@ -1046,6 +1073,11 @@ class CompressedTensor:
         else:  # InequalityPredicate
             is_mcv = False
             bucket_mcv_id = predicate.range_id
+
+        if bucket_mcv_id is None:
+            # value outside the MCV list / no histogram bucket: no conditioned vector exists,
+            # use the unconstrained vector (an upper bound)
+            return (None, None, True)
 
         data_var = predicate.col_id.lower() if predicate.col_id is not None else None
         return (data_var, bucket_mcv_id, is_mcv)

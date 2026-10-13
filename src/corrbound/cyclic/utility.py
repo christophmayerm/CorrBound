@@ -3,11 +3,7 @@ import re
 import sys
 import os
 
-# Add path to find lpbound module
-sys.path.append("..")
-sys.path.append("../..")
-# from ..config.paths import CorrBoundPaths
-from paths import CorrBoundPaths
+from corrbound.config.paths import CorrBoundPaths
 
 datasets = [
     "dblp",
