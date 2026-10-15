@@ -1,14 +1,14 @@
 # CorrBound (SIGMOD 2026) reproducibility image: Python 3.11 + pinned deps + HiGHS 1.7.2 + C/C++ builds.
 #
 #   docker compose build                               # or: docker build -t corrbound .
-#   docker compose run --rm corrbound ./reproduce.sh --figures-only | --quick | --core | --full
+#   docker compose run --rm corrbound ./reproduce.sh [--quick]
 #
 # IMPORTANT: the C++ LP timing runner (src/corrbound/cpp_solver/corrbound_parallel), the native
 # pipeline (src/corrbound/native) and, with WITH_SKETCHES=1, kwisehash are compiled with -march=native
 # while the image is BUILT (HiGHS and LpFlow use generic flags). Build the image on the machine that
 # runs it; an image built on another CPU may crash with "Illegal instruction". The native k-way kernels
-# need x86-64 with AVX2: on other CPUs (e.g. ARM / Apple Silicon) the image is built WITHOUT
-# libcorrnative.so, so only --figures-only is expected to work there (untested; see docs/DOCKER.md).
+# need x86-64 with AVX2: on other CPUs the image is built WITHOUT libcorrnative.so, which reproduce.sh does
+# not use.
 #
 # Data: the STATS, DBLP and MCV CSVs are part of the repository (copied into the image). The IMDB CSVs
 # (JOBlight, 3.7 GB) are downloaded on the first run by scripts/setup_data.sh into the volume mounted at
@@ -18,10 +18,10 @@
 FROM python:3.11-bookworm
 
 # 1 = also install the optional CorrBound-s dependencies (CPU torch 2.5.1 + kwisehash, cloned from
-# GitHub at a pinned commit; non-commercial license, see docs/SKETCHES.md). Needed for --with-sketches
-# and --full; without it, scripts/setup_sketches.sh reinstalls them inside the container on every
-# --with-sketches run (the container is removed after each run).
-ARG WITH_SKETCHES=0
+# GitHub at a pinned commit; non-commercial license, see THIRD_PARTY_NOTICES.md). Needed for the full run;
+# without it, scripts/setup_sketches.sh reinstalls them inside the container on every run (the container
+# is removed after each run).
+ARG WITH_SKETCHES=1
 # HiGHS tag cloned by scripts/build_cpp.sh (the paper used 1.7.2)
 ARG HIGHS_TAG=v1.7.2
 
@@ -67,6 +67,5 @@ ENV PATH=/workspace/.venv/bin:${PATH} \
     MPLBACKEND=Agg
 
 # `docker run IMAGE --quick` runs ./reproduce.sh --quick; `docker run IMAGE ./reproduce.sh --quick` and
-# `docker run -it IMAGE bash` run the given command; no arguments = ./reproduce.sh --core.
+# `docker run -it IMAGE bash` run the given command; no arguments = ./reproduce.sh (all experiments).
 ENTRYPOINT ["/workspace/scripts/docker_entrypoint.sh"]
-CMD ["--core"]

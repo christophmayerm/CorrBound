@@ -117,7 +117,7 @@ def _require_reproduced(res: ps.Resolver, item: str) -> None:
     ours = [r for r in res.records if r["item"] == item and r["origin"] in ("reproduced", "paper-fallback")]
     if ours and not any(r["origin"] == "reproduced" for r in ours):
         raise Skip(f"no reproduced input in {ps.rel(res.repro_dir)} (every input would be a results/paper fallback); "
-                   f"the paper's version is drawn by --source paper (figures/paper/)")
+                   f"run the experiment first (README, section 3)")
 
 
 FEW_POINTS = 20  # Fig 1: a partial series with at most this many queries is also drawn point by point
@@ -480,7 +480,8 @@ def load_fig4_data(res: ps.Resolver, item: str = "fig4"):
 def fig4(res: ps.Resolver, out_dir: Path, formats: list[str]) -> list[str]:
     rows = load_fig4_data(res)
     if not rows:
-        raise Skip("no Fig 4 inputs")
+        raise Skip("results/paper has no rank-sweep result files; Fig 4 is drawn from a run of the experiments"
+                   if res.source == "paper" else "no Fig 4 inputs")
     _require_reproduced(res, "fig4")
     sweep = {int(r["R"]): r.get("gip_ms") for r in ps.paper_numbers(res.paper_dir).get("fig4_joblight_rank_sweep", [])}
     top = 20.0
@@ -539,7 +540,9 @@ def load_fig5_data(res: ps.Resolver, item: str = "fig5"):
         d = dirs[0]
         missing = [ps.rel(d / r) for r in rels.values() if not (d / r).exists()]
         raise Skip("Fig 5 needs all four evaluation-time files from ONE Postgres run; missing: " + ", ".join(missing)
-                   + ("  (Fig 5 is produced by the optional Postgres experiment, see docs/POSTGRES.md)" if res.source == "paper" or any("corrbound_d" in x for x in missing) else ""))
+                   + ("  (results/paper has no CorrBound-d evaluation times; Fig 5 is drawn from a run of the PostgreSQL "
+                      "experiment, docs/POSTGRES.md)" if res.source == "paper" else
+                      "  (written by the PostgreSQL step of reproduce.sh, docs/POSTGRES.md)"))
     origin = "paper" if res.source == "paper" else "reproduced"
     info = base / "evaluation_time/joblight/evaluation_run_info.json"
     if info.exists():

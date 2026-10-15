@@ -1,7 +1,7 @@
-"""Shared style constants and result-file helpers for make_figures.py,
-make_tables.py and compare_with_paper.py.
+"""Shared style constants and result-file helpers for make_figures.py and
+make_tables.py.
 
-Not a CLI. Imported by the three scripts (they put scripts/ on sys.path).
+Not a CLI. Imported by both scripts (they put scripts/ on sys.path).
 
 Result resolution rule:
   * --source paper      : every input comes from results/paper.

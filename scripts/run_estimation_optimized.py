@@ -397,7 +397,7 @@ class Measurer:
 
 
 def paper_estimates(results_dir: Path, bench: str, R: str) -> tuple[dict, str | None]:
-    for base in (results_dir, REPO / "results/reproduced", REPO / "results/paper"):
+    for base in (results_dir, REPO / "results/reproduced"):
         p = base / "accuracy_acyclic" / bench / f"corrbound_d_{bench}_R{R}.csv"
         if p.exists():
             with open(p) as f:
@@ -548,9 +548,6 @@ def benchmark_run(a, R: str, prov: dict) -> int:
 
     # ---- estimates vs Python-path CSV ----
     est_paper, est_src = paper_estimates(Path(a.results_dir), bench, R)
-    est_note = None
-    if est_src and est_src.startswith("results/paper/"):
-        est_note = "no reproduced accuracy CSV found: compared with the paper's result file"
     for r in rows:
         q = r["QueryID"]
         r["lp_ms_parallel"] = lp_ms.get(q, float("nan"))
@@ -641,7 +638,6 @@ def benchmark_run(a, R: str, prov: dict) -> int:
         "optimized_native": native,
         "estimates": {
             "estimate_paper_source": est_src,
-            "estimate_paper_note": est_note,
             "max_rel_diff_vs_estimate_paper": max((r["rel_diff"] for r in all_rows if not math.isnan(r["rel_diff"])),
                                                   default=None),
             "n_rel_diff_gt_1e-6_vs_estimate_paper": sum(1 for r in all_rows if not math.isnan(r["rel_diff"])
@@ -673,11 +669,6 @@ def benchmark_run(a, R: str, prov: dict) -> int:
         pj = out_dir / f"parity_{bench}_R{R}.json"
         summary["paper_path_measured"] = {"note": f"not measured (--py-reps 0); see {pj.name}" if pj.exists() else
                                           "not measured (--py-reps 0)"}
-    try:
-        pn = json.load(open(REPO / "results/paper/paper_numbers.json"))["table1_estimation_time_ms"]["corrbound_d"][bench]
-        summary["paper_reported_table1_ms"] = pn
-    except Exception:  # noqa: BLE001
-        pass
     with open(out_dir / f"summary{suffix}.json", "w") as f:
         json.dump(summary, f, indent=1)
     log(f"[out] {pq}\n[out] {out_dir / f'summary{suffix}.json'}")
@@ -694,8 +685,7 @@ def benchmark_run(a, R: str, prov: dict) -> int:
     if est_src:
         log(f"[summary] estimates vs {est_src}: max rel diff "
             f"{summary['estimates']['max_rel_diff_vs_estimate_paper']}, "
-            f"{summary['estimates']['n_rel_diff_gt_1e-6_vs_estimate_paper']} queries > 1e-6"
-            + (f"\n[summary]   note: {est_note}" if est_note else ""))
+            f"{summary['estimates']['n_rel_diff_gt_1e-6_vs_estimate_paper']} queries > 1e-6")
     return 0
 
 

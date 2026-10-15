@@ -22,7 +22,7 @@ def _require_kwisehash() -> None:
     if not KWISEHASH_AVAILABLE:
         raise ImportError(
             "kwisehash (UC Irvine fast-multi-join-sketch, a torch C++ extension) is not installed; "
-            "run scripts/setup_sketches.sh (see docs/SKETCHES.md)"
+            "run scripts/setup_sketches.sh (see README.md)"
         )
 
 

@@ -119,6 +119,10 @@ def _add_dot_product_inequality(
         dot_product: float, the dot product of the degrees of the join columns
     """
 
+    if dot_product < 0:
+        # a sketch estimate can be negative: no bound (the solver would drop the NaN bound log2(<0) anyway)
+        return
+
     variables = []
 
     constraint_texts = []

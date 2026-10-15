@@ -10,7 +10,8 @@ Checks: statistics dict identical (exact float equality), predicate ids identica
 DotProdStats (k>=3 exact; 2-way equal to the Python path's candidate vectors evaluated in
 float64 within --tol-2way-f64, the difference to the Python float32 sdot values is reported
 against --tol-2way), final estimate within --tol-est relative in log2 space, or a difference
-that disappears when the Python 2-way values are substituted (float32 rounding).
+that disappears when the Python 2-way values are substituted (float32 rounding) and is at most
+--tol-est-explained relative.
 Writes a JSON report + per-query CSV.
 Both paths use the same tensor variant (--tensor-variant, else $CORRBOUND_TENSOR_VARIANT,
 else "all"); the per-query CSV also records how many inner products each path computes.
@@ -107,6 +108,9 @@ def main(argv=None) -> int:
     ap.add_argument("--tol-2way", type=float, default=1e-6,
                     help="2-way tolerance: |py-native| / max(|py|, |native|, 1)")
     ap.add_argument("--tol-est", type=float, default=1e-9)
+    ap.add_argument("--tol-est-explained", type=float, default=1e-4,
+                    help="cap on an estimate difference explained by the float32 2-way dots: "
+                         "|py-native| / max(|py|, |native|) (default 1e-4)")
     ap.add_argument("--tol-2way-f64", type=float, default=1e-9,
                     help="2-way: native vs the Python path's candidates evaluated in float64, "
                          "|py64-native| / max(|py64|, |native|, 1) (default 1e-9)")
@@ -332,9 +336,14 @@ def main(argv=None) -> int:
                 ok2 = False
                 r["subst_error"] = str(e)[:200]
             r["est_ok_with_py_2way"] = ok2
+            ok2 = ok2 and r["rel_diff"] <= a.tol_est_explained
             agg["est_diff_explained_by_2way"] = agg.get("est_diff_explained_by_2way", 0) + ok2
+            if ok2:
+                agg["max_rel_est_explained"] = max(agg.get("max_rel_est_explained", 0.0), r["rel_diff"])
             fails.append((qi, "estimate", r["py_estimate"], r["native_estimate"], lr,
-                          "explained by 2-way float32" if ok2 else "NOT explained by 2-way"))
+                          "explained by 2-way float32" if ok2 else
+                          "NOT explained by 2-way" if not r["est_ok_with_py_2way"] else
+                          f"2-way float32, but above --tol-est-explained {a.tol_est_explained:g}"))
         r.update(stats_equal=st_ok, ids_equal=ids_ok, dots_kway_exact=d_ok_k, dots_2way_ok=d_ok_2, est_ok=est_ok)
         rows.append(r)
         print(f"q{qi}: stats={'OK' if st_ok else 'DIFF'} ids={'OK' if ids_ok else 'DIFF'} "
@@ -361,7 +370,7 @@ def main(argv=None) -> int:
               "native_omp_threads": native_threads,
               "env": {k: os.environ.get(k) for k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "PYTHONHASHSEED")},
               "tolerances": {"two_way_rel": a.tol_2way, "two_way_vs_float64_rel": a.tol_2way_f64,
-                             "estimate_log2_rel": a.tol_est},
+                             "estimate_log2_rel": a.tol_est, "estimate_explained_rel_max": a.tol_est_explained},
               "load_seconds": {"python_pickles": t_py_load, "native_blobs": t_native_load},
               "parity": agg, "timings_us": {k: summ(k) for k in timing_keys},
               "failures": [list(map(str, f)) for f in fails[:200]]}
@@ -390,7 +399,8 @@ def main(argv=None) -> int:
     print(f"tensor variant {tensor.variant}; inner products over all queries: {ip_counts}")
     print(f"report: {out_dir / f'parity_{bench}_R{R}.json'}  -> {'PASS' if ok else 'FAIL'} "
           f"({agg['est_ok']}/{len(qids)} estimates within {a.tol_est:g} log2-rel; "
-          f"{agg['est_diff_explained_by_2way']} differ only through the float32 2-way dots)")
+          f"{agg['est_diff_explained_by_2way']} differ only through the float32 2-way dots, by at most "
+          f"{agg.get('max_rel_est_explained', 0.0):.2g} relative (cap {a.tol_est_explained:g}))")
     return 0 if ok else 1
 
 

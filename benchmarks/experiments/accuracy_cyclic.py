@@ -60,10 +60,6 @@ MODES = {
     "corrbound_e": (True, True, "glop", ("glop",)),
     "lpbound": (False, False, "flow", ("flow", "glop")),
 }
-PAPER = {  # Table 2 SM column [time_s, space_mb] and Fig 2 medians (est/true)
-    "table2": {"lpbound": [10.74, 0.34], "corrbound": [19.73, 7.28]},
-    "median_error": {"corrbound_e": 6.23, "lpbound": 65.35},
-}
 
 
 def workload_dir() -> Path:
@@ -137,7 +133,6 @@ def precompute(results_dir: Path, db_path: Path, force: bool, need_corrbound: bo
             "duckdb_load": t.get("db_load_s"),
         },
         "runs_s": per_run,
-        "paper_s": {"lpbound": PAPER["table2"]["lpbound"][0], "corrbound": PAPER["table2"]["corrbound"][0]},
         "notes": ("lpbound_s = StatsGenerator.compute_double_constraint_stats (the statistics the SM "
                   "LPs use). corrbound_s = lpbound_s + degree vectors (dev.ipynb, 'Time taken to compute "
                   "degree vectors'). Shared machine: see machine_*."),
@@ -153,7 +148,6 @@ def precompute(results_dir: Path, db_path: Path, force: bool, need_corrbound: bo
         "lpbound_mb": round(lp_mb, 4),
         "corrbound_mb": round(lp_mb + dv_mb, 4),
         "corrbound_incl_corr_norms_mb": round(lp_mb + dv_mb + f["corr_norms_json"]["bytes"] / 1e6, 4),
-        "paper_mb": {"lpbound": PAPER["table2"]["lpbound"][1], "corrbound": PAPER["table2"]["corrbound"][1]},
         "notes": ("MB = 10^6 bytes. lpbound_mb = on-disk size of the StatsGenerator pickle. corrbound_mb = "
                   "lpbound_mb + in-memory size of the degree-vector CSR matrix with 1-byte values (max "
                   "degree 38; data + indices + indptr). The pickle on disk stores uint64 values (see "
@@ -196,29 +190,18 @@ def estimate_query(sql: str, statistics: dict, inter: bool, intra: bool, solver:
     return est, best, parse_s
 
 
-def compare_with_paper(out_csv: Path, mode: str, solver: str) -> None:
-    import numpy as np
+def summarize_errors(out_csv: Path, mode: str, solver: str) -> None:
+    """Print the median error (estimate / true cardinality, the Fig 2 metric) of a run."""
     import pandas as pd
 
-    paper_dir = REPO_ROOT / "results" / "paper" / "accuracy_cyclic"
-    rep = pd.read_csv(out_csv)
-    true = pd.read_csv(paper_dir / f"truecardinality_{DATASET}.csv").rename(columns={"estimate": "true"})
-    df = rep.merge(true, on="query")
-    err = df["estimate"] / df["true"]  # Fig 2 metric (notebook): estimate / TrueCard
-    print(f"[compare] {mode} ({solver}): {len(df)} queries, median error {err.median():.2f} "
-          f"(paper, all 400 queries: {PAPER['median_error'].get(mode)}), "
+    true_csv = REPO_ROOT / "results" / "paper" / "accuracy_cyclic" / f"truecardinality_{DATASET}.csv"
+    if not true_csv.exists():
+        return
+    true = pd.read_csv(true_csv).rename(columns={"estimate": "true"})
+    df = pd.read_csv(out_csv).merge(true, on="query")
+    err = df["estimate"] / df["true"]
+    print(f"[summary] {mode} ({solver}): {len(df)} queries, median error {err.median():.2f}, "
           f"{int((err < 1).sum())} estimates below the true cardinality")
-    paper_file = paper_dir / f"{mode}_{DATASET}.csv"
-    if paper_file.exists():
-        p = pd.read_csv(paper_file)[["query", "estimate"]].rename(columns={"estimate": "paper"})
-        m = df.merge(p, on="query")
-        d = np.abs(np.log2(m["estimate"]) - np.log2(m["paper"]))
-        rel = np.abs(m["estimate"] / m["paper"] - 1)
-        perr = m["paper"] / m["true"]
-        print(f"[compare] vs results/paper/{paper_file.name}: {len(m)} common queries, "
-              f"max |log2 diff| {d.max():.3g}, within 1%: {int((rel <= 0.01).sum())}/{len(m)}, "
-              f"within 1e-9 rel: {int((rel <= 1e-9).sum())}/{len(m)}; paper median error on these "
-              f"queries {perr.median():.2f}")
 
 
 def run(args) -> Path:
@@ -265,8 +248,7 @@ def run(args) -> Path:
     print(f"[run] wrote {out_csv} ({len(queries)} queries) in {wall:.1f} s; per-query build+solve "
           f"median {times[len(times) // 2] * 1e3:.1f} ms, mean {sum(times) / len(times) * 1e3:.1f} ms; "
           f"load after {machine_info()['loadavg_1_5_15']}", flush=True)
-    if not args.no_compare:
-        compare_with_paper(out_csv, args.mode, solver)
+    summarize_errors(out_csv, args.mode, solver)
     return out_csv
 
 
@@ -292,8 +274,6 @@ def build_parser() -> argparse.ArgumentParser:
                     help="rebuild the DB and all SM statistics and re-time them")
     ap.add_argument("--precompute-repeats", type=int, default=3,
                     help="timed precompute runs; the median is reported (default 3)")
-    ap.add_argument("--no-compare", action="store_true",
-                    help="do not print the comparison with results/paper")
     return ap
 
 

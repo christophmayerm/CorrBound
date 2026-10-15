@@ -3,38 +3,30 @@
 #
 # Usage: ./reproduce.sh [MODE] [OPTIONS]            (run from anywhere; it cd's to the repo root)
 #
-# Modes (default: --core)
-#   --figures-only   regenerate the figures and LaTeX tables from the shipped paper results
-#                    (results/paper -> figures/paper/, tables/paper/) and, if <results-dir> holds
-#                    results, also from those (-> figures/, tables/, <results-dir>/COMPARISON.md). Seconds.
-#   --quick          smoke test, STATS only, few queries: env, data, C++ builds, statistics, tensors for
-#                    R=15000 only, accuracy (5 queries), cyclic SM (10 queries), Fig 3 (5x10k),
-#                    LP export + C++ timing (3 queries), native parity + optimized path, figures/tables.
-#                    ~9 min. Writes to results/quick (figures/quick, tables/quick), NOT results/reproduced.
-#   --core           everything behind Fig 1, Fig 2, Fig 4, Table 1, Table 2 and the optimized-vs-paper
-#                    table, both benchmarks, all ranks (+ Fig 3 pre-filtered, which needs no torch). ~1 h 29 min.
-#   --full           --core --with-sketches --with-postgres. ~3 h 45 min (PostgreSQL evaluation ~1.9 h).
-#   --setup-only     env + data (IMDB download, DuckDB databases) + C++ builds only.
+# Without a mode: all experiments of Sec. 7 of the paper (Fig 1-5, Tables 1-3) on JOBlight, STATS and SM,
+# then all figures and tables. Writes results/reproduced/, figures/, tables/. Fig 5 and Table 3 need a
+# PostgreSQL 13.14 server with pg_hint_plan and the IMDB database: env PGHOST PGPORT PGUSER PGPASSWORD
+# PGDATABASE (docs/POSTGRES.md; the connection is checked right after the setup steps).
+#
+#   --quick          smoke test: STATS only, a few queries per experiment (no CorrBound-s, no PostgreSQL).
+#                    It checks the setup, not the paper's numbers. Writes results/quick (figures/quick,
+#                    tables/quick).
+#   --setup-only     only the setup: Python environment, data (IMDB, DuckDB databases), C++ builds, sketch
+#                    library. Run it before setting up PostgreSQL (the IMDB CSVs come from it). Docker
+#                    runs it before the PostgreSQL container is started for the first time (docs/DOCKER.md).
 #
 # Options
-#   --with-sketches      add CorrBound-s (Fig 1 sketch boxes, Table 1/2 rows). Needs torch + kwisehash,
-#                        installed by scripts/setup_sketches.sh (run automatically unless --skip-setup).
-#   --with-postgres      add Fig 5 / Table 3. Needs a reachable PostgreSQL with pg_hint_plan and the IMDB
-#                        database: env PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE (docs/POSTGRES.md). The
-#                        connection is checked right after the setup steps, before the experiments.
-#   --skip-setup         skip setup_env / setup_data / build_cpp / native build (already done).
+#   --skip-setup         skip setup_env / setup_data / build_cpp / setup_sketches (already done).
 #   --skip-tensors       reuse the tensor pickles in --tensor-dir instead of rebuilding them. Only valid
 #                        if the DuckDB statistics were NOT rebuilt since the pickles were built (pickle rows
 #                        are addressed by the MCV/histogram ids of the statistics build they were made from).
 #   --rebuild-statistics rebuild the statistics tables IN data/duckdb/<bench>_duckdb.db (default: only
 #                        when they are missing; otherwise the statistics build is only timed, on a copy).
-#                        Everything downstream (tensors, native blobs, LP exports) is then rebuilt too.
+#                        Everything downstream (tensors, LP exports) is then rebuilt too.
 #   --results-dir DIR    default results/reproduced (results/quick for --quick); must be inside the repo, and
-#                        not results/paper or the authors' snapshot results/authors_run_* (read-only).
-#   --tensor-dir DIR     tensor pickles (default output/tensor_objs). With another directory the native parity
-#                        step is left out (parity_check reads output/tensor_objs only).
-#   --threads N          OpenMP threads of the timed LP runner and of the optimized (native) path
-#                        (default min(24, nproc/2) for the LP runner, min(8, nproc/2) for the native path).
+#                        not results/paper.
+#   --tensor-dir DIR     tensor pickles (default output/tensor_objs).
+#   --threads N          OpenMP threads of the timed LP runner (default: OpenMP's default, as in the paper).
 #   --jobs N             parallel compile jobs (default min(nproc, 8, available RAM / 0.5 GB); each HiGHS
 #                        compile job takes up to ~0.4 GB).
 #   --resume             skip steps that finished OK in an earlier run with the same results dir, unless
@@ -42,11 +34,10 @@
 #                        the setup_* and build_* steps (idempotent, seconds when done) and the figure/table
 #                        steps always run, and so does a statistics step that builds the statistics IN the
 #                        DB (DB without statistics, or --rebuild-statistics), with everything downstream.
-#   --keep-going         (default) a failed step only skips the steps that depend on it; the figure/table/
-#                        comparison steps then warn that they may show files of an earlier run.
+#   --keep-going         (default) a failed step only skips the steps that depend on it; the figure/table
+#                        steps then warn that they may show files of an earlier run.
 #   --stop-on-error      stop at the first failed step.
-#   --dry-run            print the plan (steps, estimated durations, commands) and exit. The estimates are
-#                        the measured step times on our host (docs/RUNTIME_ESTIMATES.md).
+#   --dry-run            print the plan (steps, estimated durations, commands) and exit.
 #   -h, --help
 #
 # Needs bash >= 4 and GNU coreutils (macOS: brew install bash coreutils).
@@ -56,9 +47,8 @@
 # CORRBOUND_DUCKDB_SRC_DIR, CORRBOUND_UCI_SKETCH_DIR, HIGHS_ROOT and KWISEHASH_SRC are resolved against the
 # directory reproduce.sh is called from.
 # Order of dependencies (do not reorder): statistics -> tensor pickles -> estimators (accuracy, GIP timing)
-# -> native blobs (export_blobs) -> LP JSON exports -> LP timings -> optimized path -> figures/tables.
-# Every step is idempotent. Log: logs/reproduce_<mode>_<timestamp>.log (+ .summary.tsv).
-# Durations: docs/RUNTIME_ESTIMATES.md. Docker: docs/DOCKER.md.
+# -> LP JSON exports -> LP timings -> figures/tables.
+# Every step is idempotent. Log: logs/reproduce_<mode>_<timestamp>.log (+ .summary.tsv). Docker: docs/DOCKER.md.
 if [ -z "${BASH_VERSINFO:-}" ] || [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
   echo "reproduce.sh: needs bash >= 4 (this is ${BASH_VERSION:-not bash}). macOS: 'brew install bash coreutils'," \
        "then run it with that bash and GNU coreutils first in PATH (or use Docker)." >&2
@@ -98,13 +88,8 @@ RESULTS_DIR=""; TENSOR_DIR="output/tensor_objs"; THREADS=""; JOBS=""; RESUME=0; 
 set_mode() { [ -n "$MODE" ] && [ "$MODE" != "$1" ] && { echo "reproduce.sh: only one mode allowed ($MODE, $1)" >&2; exit 2; }; MODE=$1; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --figures-only) set_mode figures-only ;;
     --quick) set_mode quick ;;
-    --core) set_mode core ;;
-    --full) set_mode full ;;
     --setup-only) set_mode setup-only ;;
-    --with-sketches) WITH_SKETCHES=1 ;;
-    --with-postgres) WITH_POSTGRES=1 ;;
     --skip-setup) SKIP_SETUP=1 ;;
     --skip-tensors) SKIP_TENSORS=1 ;;
     --rebuild-statistics) REBUILD_STATS=1 ;;
@@ -124,7 +109,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-MODE=${MODE:-core}
+MODE=${MODE:-full}
 if [ "$MODE" = full ]; then WITH_SKETCHES=1; WITH_POSTGRES=1; fi
 if [ -z "$RESULTS_DIR" ]; then
   if [ "$MODE" = quick ]; then RESULTS_DIR=results/quick; else RESULTS_DIR=results/reproduced; fi
@@ -144,10 +129,6 @@ RESULTS_DIR="$(relpath "$RESULTS_DIR")" || { echo "reproduce.sh: --results-dir m
 TENSOR_DIR="$(relpath "$TENSOR_DIR")" || { echo "reproduce.sh: --tensor-dir must be inside $REPO_ROOT" >&2; exit 2; }
 case "$RESULTS_DIR" in
   results/paper|results/paper/*|.) echo "reproduce.sh: --results-dir must not be results/paper or the repo root" >&2; exit 2 ;;
-  results/authors_run_*)
-    echo "reproduce.sh: $RESULTS_DIR is the authors' snapshot (tracked in git) and is read-only. To diff a run against it:" \
-         "scripts/compare_with_paper.py --results-dir <your results> --paper-dir $RESULTS_DIR (README Section 3)." >&2
-    exit 2 ;;
 esac
 # figures/tables of results/reproduced go to figures/ and tables/ (docs); any other results dir X to
 # figures/<basename X>/ and tables/<basename X>/, so a --quick run never overwrites the full figures.
@@ -166,9 +147,8 @@ default_jobs() {
   echo "$j"
 }
 JOBS=${JOBS:-$(default_jobs)}
-LP_THREADS=${THREADS:-$(( NPROC / 2 < 1 ? 1 : (NPROC / 2 > 24 ? 24 : NPROC / 2) ))}
-# optimized path: 8 threads as in the README's measurement (fewer on small machines)
-OPT_THREADS=${THREADS:-$(( NPROC / 2 < 1 ? 1 : (NPROC / 2 > 8 ? 8 : NPROC / 2) ))}
+# LP runner (Table 1): 0 = OpenMP's default thread count, as in the paper's runs
+LP_THREADS=${THREADS:-0}
 
 # Python: the project venv (scripts/setup_env.sh); Docker builds the same venv at /workspace/.venv.
 # PYTHON, if set, must be an interpreter WITH the requirements installed. A bare Python 3.11 (what
@@ -238,7 +218,7 @@ setup_data() {  # $1 = "stats joblight" ; IMDB cache handling for Docker, then s
       # someone else's CSVs (CORRBOUND_IMDB_DIR, or a host directory mounted with plain 'docker run -v'):
       # never change their permissions, only warn
       echo "[reproduce] note: some IMDB CSVs in /data/imdb are not world-readable; the postgres service" \
-           "(--full) needs them: run 'chmod -R a+rX ${CORRBOUND_IMDB_BIND:-<the host directory>}' on the host"
+           "(Fig 5) needs them: run 'chmod -R a+rX ${CORRBOUND_IMDB_BIND:-<the host directory>}' on the host"
     fi
   fi
 }
@@ -268,7 +248,7 @@ try:
     print("[pg_check] pg_hint_plan loads")
 except Exception as e:
     print(f"[pg_check] PostgreSQL not usable at {where}: {e}".rstrip())
-    print("[pg_check] start it (docs/POSTGRES.md, docs/DOCKER.md) or drop --with-postgres")
+    print("[pg_check] start it (docs/POSTGRES.md, docs/DOCKER.md) or run ./reproduce.sh --quick, which does not need it")
     sys.exit(1)
 PY
 }
@@ -287,7 +267,6 @@ note() { NOTES+=("$*"); }
 declare -A INPLACE=()
 RANKS_stats="5000 10000 15000 20000 25000 30000 9000000"
 RANKS_joblight="50000 100000 250000 500000 750000 1000000 9000000"
-DEFAULT_TENSOR_DIR=output/tensor_objs
 
 setup_env_est() {  # seconds: an existing venv or uv ~40 s; a new venv with pip 1-4 min (3.2 min measured on NFS)
   if [ -x "$REPO_ROOT/.venv/bin/python" ] || command -v uv >/dev/null 2>&1; then echo 40; else echo 180; fi
@@ -295,7 +274,7 @@ setup_env_est() {  # seconds: an existing venv or uv ~40 s; a new venv with pip 
 
 plan_setup() {  # $1 = benchmarks
   if [ "$SKIP_SETUP" = 1 ]; then
-    note "--skip-setup: setup_env, setup_data, build_cpp and the native build are not run"
+    note "--skip-setup: setup_env, setup_data, build_cpp and setup_sketches are not run"
     local miss=()
     [ -x "$PY" ] || miss+=("$PY (scripts/setup_env.sh)")
     [ -x src/corrbound/cpp_solver/corrbound_parallel/build/corrbound_parallel ] || miss+=("the C++ LP runner (scripts/build_cpp.sh)")
@@ -313,7 +292,6 @@ plan_setup() {  # $1 = benchmarks
   add setup_data "$est" "setup_env" setup_data "$1"
   shown_as "scripts/setup_data.sh --benchmarks \"$1\"$([ "$IN_DOCKER" = 1 ] && echo "   (Docker: after linking data/datasets/imdb -> \$CORRBOUND_IMDB_CACHE)")"
   add build_cpp 135 "" env JOBS="$JOBS" scripts/build_cpp.sh
-  add build_native 5 "" bash src/corrbound/native/build.sh
   if [ "$WITH_SKETCHES" = 1 ]; then add setup_sketches 180 "setup_env" env MAX_JOBS="$JOBS" scripts/setup_sketches.sh; fi
 }
 
@@ -322,7 +300,7 @@ plan_pg_check() {  # right after the setup steps: a PG* setting that does not co
   add postgres_check 2 "setup_env" pg_check
   shown_as "(internal check: python + psycopg2 connect to \$PGHOST:\$PGPORT/\$PGDATABASE, SELECT count(*) FROM title, LOAD 'pg_hint_plan')"
   if [ -z "${PGHOST:-}${PGPORT:-}${PGDATABASE:-}" ]; then
-    note "--with-postgres: PGHOST/PGPORT/PGDATABASE are not set, so localhost:5432/imdb is used; the Docker service is at PGHOST=localhost PGPORT=5433 PGDATABASE=imdblight from the host (docs/POSTGRES.md)"
+    note "PostgreSQL: PGHOST/PGPORT/PGDATABASE are not set, so localhost:5432/imdb is used; the Docker service is at PGHOST=localhost PGPORT=5433 PGDATABASE=imdblight from the host (docs/POSTGRES.md)"
   fi
 }
 
@@ -334,7 +312,7 @@ plan_statistics() {  # $1 bench
   local b=$1 args=() est
   if [ "$REBUILD_STATS" = 1 ] || ! db_has_statistics "$b" >/dev/null 2>&1; then
     INPLACE[$b]=1; args=(--in-place)
-    note "statistics_$b: built IN data/duckdb/${b}_duckdb.db (missing or --rebuild-statistics): tensors, blobs and LP exports are rebuilt afterwards"
+    note "statistics_$b: built IN data/duckdb/${b}_duckdb.db (missing or --rebuild-statistics): tensors and LP exports are rebuilt afterwards"
   fi
   if [ "$b" = stats ]; then est=110; else est=100; fi
   add "statistics_$b" "$est" "setup_data" "$PY" scripts/build_statistics.py --benchmark "$b" --results-dir "$RESULTS_DIR" "${args[@]}"
@@ -362,45 +340,14 @@ plan_tensors() {  # $1 bench, $2 quick(0/1)
       --out-dir "$TENSOR_DIR" --results-dir "$RESULTS_DIR"
 }
 
-plan_figures() {  # figures + tables of RESULTS_DIR (and of the paper unless quick)
+plan_figures() {  # figures + tables of RESULTS_DIR (and of the paper's result files unless quick)
   local with_paper=$1
   if [ "$with_paper" = 1 ]; then
     add figures_paper 10 "" "$PY" scripts/make_figures.py --source paper
     add tables_paper 1 "" "$PY" scripts/make_tables.py --source paper
   fi
-  add table_optimized 1 "" "$PY" scripts/make_table_optimized.py --results-dir "$RESULTS_DIR" \
-      --out "$TAB_DIR/table_optimized_vs_paper.tex"
   add figures_reproduced 10 "" "$PY" scripts/make_figures.py --source reproduced --results-dir "$RESULTS_DIR" --out "$FIG_DIR"
   add tables_reproduced 1 "" "$PY" scripts/make_tables.py --source reproduced --results-dir "$RESULTS_DIR" --out "$TAB_DIR"
-  add compare_with_paper 2 "" "$PY" scripts/compare_with_paper.py --results-dir "$RESULTS_DIR"
-}
-
-has_results() { [ -d "$1" ] && [ -n "$(find "$1" -type f \( -name '*.csv' -o -name '*.json' \) -print -quit 2>/dev/null)" ]; }
-
-plan_figures_only() {
-  local dep=""
-  # needs only the Python venv: create it on a fresh clone (the other setup steps are not needed)
-  if [ ! -x "$PY" ] && [ "$SKIP_SETUP" = 0 ] && [ "$IN_DOCKER" != 1 ] && [ -z "${PYTHON:-}" ]; then
-    add setup_env "$(setup_env_est)" "" scripts/setup_env.sh
-    dep=setup_env
-    note "no $PY yet: scripts/setup_env.sh runs first (~40 s with uv, 1-4 min with pip)"
-  fi
-  add figures_paper 10 "$dep" "$PY" scripts/make_figures.py --source paper
-  add tables_paper 1 "$dep" "$PY" scripts/make_tables.py --source paper
-  OUT_SUMMARY="figures figures/paper/   tables tables/paper/   (from results/paper/)"
-  if has_results "$RESULTS_DIR"; then
-    OUT_SUMMARY+="; from $RESULTS_DIR/: figures $FIG_DIR/   tables $TAB_DIR/   $RESULTS_DIR/COMPARISON.md"
-    note "$RESULTS_DIR holds results: its figures/tables are regenerated too ($FIG_DIR/, $TAB_DIR/)"
-    if [ -n "$(find "$RESULTS_DIR/estimation_time_optimized" -name 'summary*.json' -print -quit 2>/dev/null)" ]; then
-      add table_optimized 1 "$dep" "$PY" scripts/make_table_optimized.py --results-dir "$RESULTS_DIR" \
-          --out "$TAB_DIR/table_optimized_vs_paper.tex"
-    fi
-    add figures_reproduced 10 "$dep" "$PY" scripts/make_figures.py --source reproduced --results-dir "$RESULTS_DIR" --out "$FIG_DIR"
-    add tables_reproduced 1 "$dep" "$PY" scripts/make_tables.py --source reproduced --results-dir "$RESULTS_DIR" --out "$TAB_DIR"
-    add compare_with_paper 2 "$dep" "$PY" scripts/compare_with_paper.py --results-dir "$RESULTS_DIR"
-  else
-    note "no results in $RESULTS_DIR: only the paper figures/tables are built"
-  fi
 }
 
 plan_quick() {
@@ -410,41 +357,24 @@ plan_quick() {
   plan_statistics stats
   plan_tensors stats 1
   add accuracy_stats 10 "tensors_stats" env OPENBLAS_NUM_THREADS=1 "$PY" -m benchmarks.experiments.accuracy_acyclic_tensor \
-      --benchmark stats --R d --lpbound --quick --results-dir "$RD" --tensor-dir "$TENSOR_DIR"
+      --benchmark stats --R d --lpbound --quick --gip-impl python --results-dir "$RD" --tensor-dir "$TENSOR_DIR"
   # --recompute-stats: time the SM precompute in every run, so that Table 2's "measured by this run" SM cells are
   # never left over from an earlier --quick run into the same results/quick
   add cyclic_corrbound_e 50 "setup_data build_cpp" "$PY" scripts/run_cyclic.py --mode corrbound_e --quick 10 \
       --precompute-repeats 1 --recompute-stats --results-dir "$RD"
   add cyclic_lpbound 5 "cyclic_corrbound_e" "$PY" scripts/run_cyclic.py --mode lpbound --quick 10 --results-dir "$RD"
   add sketch_prefiltered 25 "$(sdep stats)" "$PY" scripts/run_sketches.py --prefiltered --bins 10000 --results-dir "$RD"
-  if [ "$WITH_SKETCHES" = 1 ]; then
-    add sketches 130 "setup_sketches $(sdep stats)" "$PY" scripts/run_sketches.py --benchmark stats --quick --results-dir "$RD"
-  fi
-  add native_blobs_stats 5 "tensors_stats build_native" "$PY" -m corrbound.native.export_blobs --benchmark stats \
-      --tensor-dir "$TENSOR_DIR" --verify
-  if [ "$TENSOR_DIR" = "$DEFAULT_TENSOR_DIR" ]; then
-    add native_parity_stats 15 "native_blobs_stats" "$PY" -m corrbound.native.parity_check --benchmark stats \
-        --queries 1-10 --out-dir "$RD/estimation_time_optimized/stats"
-  else
-    note "native_parity skipped: parity_check reads the pickles from $DEFAULT_TENSOR_DIR only (--tensor-dir $TENSOR_DIR)"
-  fi
   local v
+  # Table 1: the -d LPs of the most_selective tensor variant (the paper's timing runs)
   for v in lpbound corrbound_d; do
     add "lp_export_${B}_$v" 5 "$([ $v = lpbound ] && sdep stats || echo tensors_stats)" \
-        "$PY" scripts/export_lps.py --benchmark "$B" --variant "$v" --quick --tensor-dir "$TENSOR_DIR"
+        "$PY" scripts/export_lps.py --benchmark "$B" --variant "$v" --quick --tensor-dir "$TENSOR_DIR" \
+        $([ $v = lpbound ] || echo --tensor-variant most_selective)
     add "lp_timing_${B}_$v" 3 "lp_export_${B}_$v build_cpp accuracy_stats" "$PY" scripts/run_lp_timing.py \
         --benchmark "$B" --variant "$v" --quick --threads "$LP_THREADS" --results-dir "$RD"
   done
   add table1_lines 3 "lp_timing_stats_corrbound_d" "$PY" scripts/run_estimation_paper.py --print-only \
       --benchmark stats --estimators lpbound,corrbound_d --results-dir "$RD"
-  add optimized_stats 5 "native_blobs_stats lp_export_stats_corrbound_d" "$PY" scripts/run_estimation_optimized.py \
-      --benchmark stats --queries 1-3 --threads "$OPT_THREADS" --results-dir "$RD" --tensor-dir "$TENSOR_DIR" \
-      --lp-json-dir output/lp_json/stats/corrbound_d_R15000_quick
-  if [ "$WITH_POSTGRES" = 1 ]; then
-    # --quick builds no JOBlight tensors, so the smoke test times TrueCard, LpBound and Postgres only
-    add postgres_eval 40 "postgres_check" "$PY" scripts/run_postgres_evaluation.py --quick \
-        --methods truecardinality,lpbound,postgres --results-dir "$RD"
-  fi
   plan_figures 0
 }
 
@@ -457,9 +387,9 @@ plan_core() {
   # accuracy (Fig 1, Fig 4, Table 1 GIP) + JOBlight subquery estimates (injected in the Postgres run of Fig 5).
   # The STATS subquery estimates feed no figure or table and are not run (README Section 7).
   add accuracy_stats 220 "tensors_stats" env OPENBLAS_NUM_THREADS=1 "$PY" -m benchmarks.experiments.accuracy_acyclic_tensor \
-      --benchmark stats --R all --lpbound --results-dir "$RD" --tensor-dir "$TENSOR_DIR"
+      --benchmark stats --R all --lpbound --gip-impl python --results-dir "$RD" --tensor-dir "$TENSOR_DIR"
   add accuracy_joblight 210 "tensors_joblight" env OPENBLAS_NUM_THREADS=1 "$PY" -m benchmarks.experiments.accuracy_acyclic_tensor \
-      --benchmark joblight --R all --lpbound --results-dir "$RD" --tensor-dir "$TENSOR_DIR"
+      --benchmark joblight --R all --lpbound --gip-impl python --results-dir "$RD" --tensor-dir "$TENSOR_DIR"
   add accuracy_subq_joblight 160 "tensors_joblight" env OPENBLAS_NUM_THREADS=1 "$PY" -m benchmarks.experiments.accuracy_acyclic_tensor \
       --benchmark joblight --subqueries --R d --lpbound --results-dir "$RD" --tensor-dir "$TENSOR_DIR"
   # Fig 2 + Table 2 SM column
@@ -472,23 +402,15 @@ plan_core() {
   if [ "$WITH_SKETCHES" = 1 ]; then
     add sketches 300 "setup_sketches $(sdep stats) $(sdep joblight)" "$PY" scripts/run_sketches.py --results-dir "$RD"
   fi
-  # native blobs from the (new) pickles + parity against the Python path
-  for b in stats joblight; do
-    add "native_blobs_$b" 5 "tensors_$b build_native" "$PY" -m corrbound.native.export_blobs --benchmark "$b" \
-        --tensor-dir "$TENSOR_DIR" --verify
-    if [ "$TENSOR_DIR" = "$DEFAULT_TENSOR_DIR" ]; then
-      add "native_parity_$b" "$([ "$b" = stats ] && echo 20 || echo 10)" "native_blobs_$b" "$PY" -m corrbound.native.parity_check \
-          --benchmark "$b" --out-dir "$RD/estimation_time_optimized/$b"
-    fi
-  done
-  [ "$TENSOR_DIR" = "$DEFAULT_TENSOR_DIR" ] || note "native_parity skipped: parity_check reads pickles from $DEFAULT_TENSOR_DIR only"
   # Table 1 LP part: export the Berge LPs of all subqueries, time them with the C++ HiGHS runner
+  # (-d/-e: the LPs of the most_selective tensor variant, as in the paper's timing runs)
   for b in stats joblight; do
     for v in lpbound corrbound_d corrbound_e; do
       local est
       if [ "$b" = stats ]; then est=600; else est=$([ $v = corrbound_e ] && echo 200 || echo 160); fi
       add "lp_export_${b}_$v" "$est" "$([ $v = lpbound ] && sdep "$b" || echo "tensors_$b")" \
-          "$PY" scripts/export_lps.py --benchmark "$b" --variant "$v" --tensor-dir "$TENSOR_DIR"
+          "$PY" scripts/export_lps.py --benchmark "$b" --variant "$v" --tensor-dir "$TENSOR_DIR" \
+          $([ $v = lpbound ] || echo --tensor-variant most_selective)
       add "lp_timing_${b}_$v" "$([ "$b" = stats ] && echo 60 || echo 20)" "lp_export_${b}_$v build_cpp accuracy_$b" \
           "$PY" scripts/run_lp_timing.py --benchmark "$b" --variant "$v" --threads "$LP_THREADS" --results-dir "$RD"
     done
@@ -504,12 +426,6 @@ plan_core() {
     done
   fi
   add table1_lines 3 "" "$PY" scripts/run_estimation_paper.py --print-only --benchmark stats joblight --results-dir "$RD"
-  # optimized (native) path (table_optimized_vs_paper.tex: vs. the paper's Table 1)
-  for b in joblight stats; do
-    add "optimized_$b" "$([ "$b" = stats ] && echo 70 || echo 20)" "native_blobs_$b lp_export_${b}_corrbound_d" \
-        "$PY" scripts/run_estimation_optimized.py --benchmark "$b" --threads "$OPT_THREADS" --results-dir "$RD" \
-        --tensor-dir "$TENSOR_DIR"
-  done
   # Fig 5 / Table 3 (PostgreSQL with pg_hint_plan)
   if [ "$WITH_POSTGRES" = 1 ]; then
     add postgres_eval 6900 "postgres_check accuracy_subq_joblight" "$PY" scripts/run_postgres_evaluation.py --num-runs 3 \
@@ -519,19 +435,16 @@ plan_core() {
 }
 
 OUT_SUMMARY="results $RESULTS_DIR/   figures $FIG_DIR/   tables $TAB_DIR/"
-[ "$MODE" = core ] || [ "$MODE" = full ] && OUT_SUMMARY+="   (+ figures/paper/, tables/paper/)"
-[ "$MODE" = setup-only ] && OUT_SUMMARY="(setup only: .venv, data/, third_party/HiGHS, native library)"
+[ "$MODE" = full ] && OUT_SUMMARY+="   (+ figures/paper/, tables/paper/)"
+[ "$MODE" = setup-only ] && OUT_SUMMARY="(setup only: .venv, data/, third_party/HiGHS)"
 case "$MODE" in
-  figures-only) plan_figures_only ;;
   quick) plan_quick ;;
-  core|full) plan_core ;;
+  full) plan_core ;;
   setup-only)
     if [ "$SKIP_SETUP" = 1 ]; then echo "reproduce.sh: --setup-only with --skip-setup does nothing" >&2; exit 2; fi
+    WITH_POSTGRES=0; WITH_SKETCHES=1
     plan_setup "stats joblight" ;;
 esac
-if [ "$MODE" = figures-only ] && [ $((WITH_SKETCHES + WITH_POSTGRES + SKIP_TENSORS + REBUILD_STATS)) -gt 0 ]; then
-  note "--figures-only ignores --with-*, --skip-tensors and --rebuild-statistics"
-fi
 
 EST_TOTAL=0
 for e in "${S_EST[@]}"; do EST_TOTAL=$((EST_TOTAL + e)); done
@@ -561,7 +474,7 @@ marker_valid() {  # $1 step index: done in an earlier run and no upstream marker
     # figures/tables/summaries read everything before them: always rerun (seconds). The setup and build
     # steps are idempotent (seconds when done) and part of their output may not persist (Docker: the
     # container's venv and symlinks are gone after `docker compose run --rm`), so they always run as well.
-    figures_*|tables_*|table_*|table1_lines|compare_with_paper|setup_*|build_*|postgres_check) return 1 ;;
+    figures_*|tables_*|table1_lines|setup_*|build_*|postgres_check) return 1 ;;
     # the statistics are (re)built IN the DB this time (e.g. setup_data just rebuilt a DB without them, as
     # after `docker compose down -v`): an earlier marker says nothing about this DB
     statistics_*) [ "${INPLACE[${name#statistics_}]:-0}" = 1 ] && return 1 ;;
@@ -580,11 +493,11 @@ print_header() {
   echo "================================================================================================"
   echo " CorrBound reproduce.sh --$MODE   ($(ts))"
   echo "   repo        $REPO_ROOT  (git $(git rev-parse --short HEAD 2>/dev/null || echo "${CORRBOUND_GIT_COMMIT:-?}")$([ -n "$(git status --porcelain 2>/dev/null | head -1)" ] && echo ', uncommitted changes'))"
-  echo "   outputs     $OUT_SUMMARY$([ "$MODE" = figures-only ] || [ "$MODE" = setup-only ] || echo "   tensors $TENSOR_DIR")"
+  echo "   outputs     $OUT_SUMMARY   tensors $TENSOR_DIR"
   echo "   python      $PY ($("$PY" -c 'import sys; print(sys.version.split()[0])' 2>/dev/null || echo 'not found yet'))"
   echo "   machine     $(uname -m), $NPROC hw threads, $(awk '/MemTotal/ {printf "%.0f GiB RAM", $2/1048576}' /proc/meminfo 2>/dev/null), load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)$([ "$IN_DOCKER" = 1 ] && echo ', Docker')"
-  echo "   options     sketches=$WITH_SKETCHES postgres=$WITH_POSTGRES skip-setup=$SKIP_SETUP skip-tensors=$SKIP_TENSORS rebuild-statistics=$REBUILD_STATS resume=$RESUME threads(LP)=$LP_THREADS threads(native)=$OPT_THREADS jobs=$JOBS"
-  echo "   estimate    $(fmt_s "$EST_TOTAL") for ${#S_NAME[@]} steps (measured on a shared 2x Xeon Silver 4214; see docs/RUNTIME_ESTIMATES.md)"
+  echo "   options     sketches=$WITH_SKETCHES postgres=$WITH_POSTGRES skip-setup=$SKIP_SETUP skip-tensors=$SKIP_TENSORS rebuild-statistics=$REBUILD_STATS resume=$RESUME threads(LP)=$LP_THREADS jobs=$JOBS"
+  echo "   estimate    $(fmt_s "$EST_TOTAL") for ${#S_NAME[@]} steps (on a machine like the paper's, 2x Xeon Silver 4214)"
   local n; for n in "${NOTES[@]}"; do echo "   note        $n"; done
   echo "================================================================================================"
 }
@@ -642,7 +555,7 @@ summary() {
   else
     echo " total wall time $(fmt_s "$total") (estimate $(fmt_s "$EST_TOTAL")); $nok ok, $nfail failed, $nskip skipped/not run"
   fi
-  [ -n "${CORRBOUND_RUN_WARNING:-}" ] && echo " WARNING: the figures, tables and COMPARISON.md may include files left over from an earlier run (see the WARNING above)"
+  [ -n "${CORRBOUND_RUN_WARNING:-}" ] && echo " WARNING: the figures and tables may include files left over from an earlier run (see the WARNING above)"
   echo " outputs $OUT_SUMMARY"
   echo " log $LOG   summary $tsv"
   echo "================================================================================================"
@@ -674,7 +587,7 @@ for i in "${!S_NAME[@]}"; do
   fi
   RERUN[$name]=1
   case "$name" in
-    figures_reproduced|tables_reproduced|table_optimized|compare_with_paper)
+    figures_reproduced|tables_reproduced)
       # these read whatever is in the results dir: after a failed producer step that can be an earlier run's file
       bad=""
       for n in "${S_NAME[@]}"; do

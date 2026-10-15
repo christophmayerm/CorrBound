@@ -7,7 +7,7 @@ recorded. ``postgres`` = no hints (native estimator).
 
 Subquery estimates (one file per method, 696 subqueries of the 70 queries):
   CorrBound-d   <results-dir>/accuracy_acyclic/joblight/subqueries/corrbound_d_joblight_R<R>_subqueries.csv
-                (reproduce.sh --core/--full writes it); if it is missing, the estimates are computed
+                (reproduce.sh writes it); if it is missing, the estimates are computed
                 with the Python path and cached in <results-dir>/evaluation_time/joblight/subqueries/.
   other methods <results-dir>/accuracy_acyclic/joblight/subqueries/<method>_joblight_subqueries.csv
                 if present, else results/paper/accuracy_acyclic/joblight/subqueries/ (TrueCard =
@@ -18,7 +18,7 @@ Outputs (``<results-dir>/evaluation_time/joblight/``; ``<tag>`` = ``_parallel_of
   <method>_evaluation_time<tag>.csv        QueryID,Runtime   (mean over runs, seconds)  [Fig 5]
   <method>_evaluation_time<tag>_runs.csv   QueryID,Run,Runtime,Status,Load1,Timestamp  (all runs)
   evaluation_run_info<tag>.json            settings, server version, load averages, hint check,
-                                           Fig 5 bucket summary (this run and results/paper)
+                                           Fig 5 bucket summary of this run
   q68_plans.json / .md                     [Table 3] plans + times, parallelism off and on
 
 The evaluation is resumable: (method, query, run) triples already in the *_runs.csv files are
@@ -68,19 +68,6 @@ QUICK_QUERIES = [1, 2, 3, 4, 15, 31, 68]
 JOBLIGHT_TABLES = ["title", "movie_info", "movie_info_idx", "movie_companies", "movie_keyword", "cast_info"]
 FIG5_BUCKETS = [(0, 0.1, "<=0.1s"), (0.1, 1, "(0.1s,1s]"), (1, 10, "(1s,10s]"),
                 (10, 100, "(10s,100s]"), (100, float("inf"), ">100s")]
-
-# Paper, Table 3 (JOBlight-Q68, PostgreSQL 13.14). Transcribed from the PDF.
-PAPER_TABLE3 = [
-    {"estimator": "truecardinality", "parallel": "off", "join_order": "mk,t,ci,mi,mc", "join_operators": "NL, NL, NL, NL", "time_s": 0.186},
-    {"estimator": "corrbound_d", "parallel": "off", "join_order": "mk,t,ci,mi,mc", "join_operators": "NL, NL, NL, HASH(mk,t,ci,mi)", "time_s": 0.409},
-    {"estimator": "lpbound", "parallel": "off", "join_order": "mk,t,ci,mi,mc", "join_operators": "NL, NL, NL, HASH(mc)", "time_s": 0.759},
-    {"estimator": "postgres", "parallel": "off", "join_order": "mk,mc,t,mi,ci", "join_operators": "NL, NL, NL, NL", "time_s": 4.291},
-    {"estimator": "truecardinality", "parallel": "on", "join_order": "mk,t,ci,mi,mc", "join_operators": "NL, NL, NL, NL", "time_s": 0.194},
-    {"estimator": "corrbound_d", "parallel": "on", "join_order": "mk,t,ci,mi,mc", "join_operators": "NL, NL, NL, pHASH(mk,t,ci,mi)", "time_s": 0.459},
-    {"estimator": "lpbound", "parallel": "on", "join_order": "mk,t,ci,mi,mc", "join_operators": "NL, NL, NL, pHASH(mc)", "time_s": 0.675},
-    {"estimator": "postgres", "parallel": "on", "join_order": "mk,mc,t,mi,ci", "join_operators": "NL, NL, NL, NL", "time_s": 4.268},
-]
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # inputs
@@ -276,21 +263,13 @@ def write_means(runs_path: Path, mean_path: Path) -> int:
 
 
 def fig5_summary(eval_dir: Path, tag: str, methods: list[str]) -> dict:
-    """Median of Runtime(method)/Runtime(TrueCard) per TrueCard runtime bucket, for the
-    reproduced files and for the shipped TrueCard, LpBound and Postgres files of results/paper
-    (PostgreSQL 13.14)."""
+    """Median of Runtime(method)/Runtime(TrueCard) per TrueCard runtime bucket of the reproduced files."""
 
-    paper_dir = CorrBoundPaths.RESULTS_DIR / "paper" / "evaluation_time" / BENCHMARK
-    paper_tc_path = paper_dir / "truecardinality_evaluation_time.csv"
-    paper_tc = pd.read_csv(paper_tc_path).set_index("QueryID")["Runtime"] if paper_tc_path.exists() else None
-
-    def summarize(d: Path, suffix: str, bucket_tc=None) -> dict | None:
-        """bucket_tc: TrueCard times that define the buckets (default: the same directory's)."""
+    def summarize(d: Path, suffix: str) -> dict | None:
         tc_path = d / f"truecardinality_evaluation_time{suffix}.csv"
         if not tc_path.exists():
             return None
         tc = pd.read_csv(tc_path).set_index("QueryID")["Runtime"]
-        btc = tc if bucket_tc is None else bucket_tc
         res = {}
         for m in methods:
             if m == "truecardinality":
@@ -299,11 +278,11 @@ def fig5_summary(eval_dir: Path, tag: str, methods: list[str]) -> dict:
             if not p.exists():
                 continue
             rt = pd.read_csv(p).set_index("QueryID")["Runtime"]
-            common = tc.index.intersection(rt.index).intersection(btc.index)
+            common = tc.index.intersection(rt.index)
             rel = rt[common] / tc[common]
             buckets = {}
             for lo, hi, label in FIG5_BUCKETS:
-                sel = [q for q in common if lo < btc[q] <= hi] if lo > 0 else [q for q in common if btc[q] <= hi]
+                sel = [q for q in common if lo < tc[q] <= hi] if lo > 0 else [q for q in common if tc[q] <= hi]
                 vals = rel[sel]
                 buckets[label] = {"n": int(len(vals)),
                                   "median_rel": (round(float(vals.median()), 4) if len(vals) else None),
@@ -334,19 +313,15 @@ def fig5_summary(eval_dir: Path, tag: str, methods: list[str]) -> dict:
                 "max_speedup_over_lpbound_tc_gt_1s": round(float(long_.max()), 2) if len(long_) else None}
 
     return {"reproduced": summarize(eval_dir, tag),
-            "reproduced_in_paper_buckets": (summarize(eval_dir, tag, paper_tc) if paper_tc is not None else None),
-            "paper_files": summarize(paper_dir, ""),
             "corrbound_d_vs_lpbound": cb_vs_lp(eval_dir, tag)}
 
 
 def print_fig5_summary(summary: dict) -> None:
     if summary.get("corrbound_d_vs_lpbound"):
         print(f"\nCorrBound-d vs LpBound: {json.dumps(summary['corrbound_d_vs_lpbound'])}")
-    for which in ("reproduced", "reproduced_in_paper_buckets", "paper_files"):
-        s = summary.get(which)
-        if not s:
-            continue
-        print(f"\nFig 5 ({which}): median Runtime/TrueCard per TrueCard bucket (n)")
+    s = summary.get("reproduced")
+    if s:
+        print("\nFig 5 (reproduced): median Runtime/TrueCard per TrueCard bucket (n)")
         labels = [b[2] for b in FIG5_BUCKETS]
         print(f"  {'method':<14}" + "".join(f"{lab:>18}" for lab in labels))
         for m, r in s.items():
@@ -415,6 +390,8 @@ def run_evaluation(conn, args, queries, count_sql, hints_by_method, eval_dir: Pa
     if args.warmup:
         warm_m = "truecardinality" if "truecardinality" in hints_by_method else args.methods[0]
         warm_q = sorted({q for _, q, _ in pending})
+        print(f"[eval] warm-up: running {len(warm_q)} queries once with {warm_m} hints (not timed; several minutes)",
+              flush=True)
         t0 = time.perf_counter()
         for q in warm_q:
             pgu.execute_timed(conn, count_sql[q], hints_by_method[warm_m][q])
@@ -510,11 +487,6 @@ def run_plans(conn, args, queries, count_sql, hints_by_method, eval_dir: Path, i
                     "joins": summ["joins"], "n_hints": len(hints),
                     "hints": pgu.format_hint_block(hints).strip(), "plan": ex["Plan"],
                 }
-                paper = next((p for p in PAPER_TABLE3 if p["estimator"] == m and p["parallel"] == par), None)
-                if paper is not None and q == 68:
-                    row["paper"] = paper
-                    row["same_join_order_as_paper"] = row["join_order"] == paper["join_order"]
-                    row["same_operators_as_paper"] = row["join_operators"] == paper["join_operators"]
                 rows.append(row)
                 print(f"[plans] Q{q} parallel={par:<3} {DISPLAY.get(m, m):<12} {summ['join_order']:<16} "
                       f"{summ['join_operators']:<34} mean {row['time_s']:.3f} s (EXPLAIN ANALYZE "
@@ -531,7 +503,6 @@ def run_plans(conn, args, queries, count_sql, hints_by_method, eval_dir: Path, i
         "load_samples": info.get("load_samples", [])[-1:],
         "created": _dt.datetime.now().isoformat(timespec="seconds"),
         "hint_check": info.get("hint_check"),
-        "paper_table3": PAPER_TABLE3,
         "rows": rows,
     }
     json_path = eval_dir / "q68_plans.json"
@@ -547,19 +518,15 @@ def plans_markdown(out: dict) -> str:
         f"Server: PostgreSQL {out['server'].get('server_version')}, pg_hint_plan "
         f"{out['server'].get('pg_hint_plan_extversion')}, database `{out.get('dbname')}`; "
         f"time = mean of {out['plan_runs']} run(s) of `SELECT COUNT(*)` (client wall "
-        "clock); EA = EXPLAIN ANALYZE execution time. Paper: PostgreSQL 13.14.",
+        "clock); EA = EXPLAIN ANALYZE execution time.",
         "",
-        "| Estimator | Paral. | Join order | Join operators | Time (s) | EA (s) | Paper join order | Paper join operators | Paper time (s) |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Estimator | Paral. | Join order | Join operators | Time (s) | EA (s) |",
+        "|---|---|---|---|---|---|",
     ]
     for r in out["rows"]:
-        p = r.get("paper", {})
-        mark_o = "" if not p or r.get("same_join_order_as_paper") else " *"
-        mark_p = "" if not p or r.get("same_operators_as_paper") else " *"
-        lines.append(f"| {r['estimator_label']} | {r['parallel']} | {r['join_order']}{mark_o} | "
-                     f"{r['join_operators']}{mark_p} | {r['time_s']:.3f} | {r['explain_analyze_execution_s']:.3f} | "
-                     f"{p.get('join_order', '')} | {p.get('join_operators', '')} | {p.get('time_s', '')} |")
-    lines += ["", "`*` = differs from the paper's row.", ""]
+        lines.append(f"| {r['estimator_label']} | {r['parallel']} | {r['join_order']} | "
+                     f"{r['join_operators']} | {r['time_s']:.3f} | {r['explain_analyze_execution_s']:.3f} |")
+    lines.append("")
     return "\n".join(lines)
 
 

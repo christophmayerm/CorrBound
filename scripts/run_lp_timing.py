@@ -3,8 +3,8 @@
 subqueries of each query with the C++ HiGHS runner on the LPs exported by scripts/export_lps.py.
 
 Runs src/corrbound/cpp_solver/corrbound_parallel/build/corrbound_parallel
-  --parallel   (all subquery LPs of a query solved concurrently, one warm HiGHS per OpenMP thread; run --repeats times;
-                --warmup-pass; the Table 1 number = mean over queries of the per-query MEDIAN wall time)
+  --parallel   (all subquery LPs of a query solved concurrently, one warm HiGHS per OpenMP thread; per query 10 runs,
+                the first dropped; the Table 1 number = mean over queries and timed runs of the per-query wall time)
   --sequential (the LPs one by one; gives the per-LP build/solve times and the estimates, which are
                 checked against the Python/GLOP optimum of every subquery: |delta log2| <= 1e-9)
   --full-queries on the <B>_full export (parity of the full-query estimates only)
@@ -17,14 +17,18 @@ next to the LP JSONs (output/lp_json/<B>/<variant>[_R<R>]/runner_full_queries.cs
 
 summary_<B>.json: {estimator: {"lp_ms_mean_over_queries", "lp_ms": (same), "lp_ms_sequential_sum_mean",
 "gip_ms" (from the GIP timing JSON of the accuracy run, if present), "n_queries", "threads", "load_avg",
-"parity": {...}, "paper": {...}}}. CorrBound-s has LPs of its own (--variant corrbound_s, exported by
+"parity": {...}}}. CorrBound-s has LPs of its own (--variant corrbound_s, exported by
 export_lps.py --variant corrbound_s from the seed-0 sketches: no join-corr-norm rows, only 2-/3-way
 sketch rows). Until they are timed, a corrbound_d run writes a placeholder "corrbound_s" entry with
 "reused_from": "corrbound_d" (CorrBound-d's LP time; the tables mark it); a measured corrbound_s entry is
 never replaced by it.
 
-The host may be shared: timings are medians over --n-runs timed runs per query (after an untimed
-warm-up pass); the 1/5/15-min load averages before and after are recorded in the summary.
+The defaults follow the paper's LP timing runs: OpenMP's default thread count and wait policy, 10 runs per query of
+which the first is dropped (--n-runs 9 timed runs), the mean over the queries and timed runs of an invocation;
+lp_ms is the median of --repeats (default 5) such invocations, which keeps load bursts of a shared host out of the
+number (with all cores in use, one stalled thread stalls a whole query). The -d/-e LPs are those of the most_selective tensor variant (export_lps.py --tensor-variant most_selective),
+as in the paper's timing runs. On a loaded shared host, --threads N / --omp-wait-policy active / --repeats give
+steadier numbers; the summary records the settings and the 1/5/15-min load averages before and after.
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ import json
 import math
 import os
 import subprocess
+import tempfile
 import sys
 import time
 from pathlib import Path
@@ -53,17 +58,22 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--benchmark", required=True, choices=["joblight", "stats"])
     ap.add_argument("--variant", required=True, choices=["lpbound", "corrbound_d", "corrbound_e", "corrbound_s"])
     ap.add_argument("--R", default=None, help="tensor rank (as for export_lps.py)")
-    ap.add_argument("--n-runs", type=int, default=10, help="timed runs per query in --parallel mode (default 10)")
-    ap.add_argument("--repeats", type=int, default=3,
-                    help="runner invocations for --parallel, runs concatenated (default 3 -> 30 timed runs per query)")
+    ap.add_argument("--tensor-variant", choices=["all", "most_selective"], default="most_selective",
+                    help="-d/-e: tensor variant of the exported LPs (default most_selective, as in the paper's timing "
+                         "runs; all: the LPs of the Fig 1 estimates)")
+    ap.add_argument("--n-runs", type=int, default=9,
+                    help="timed runs per query in --parallel mode; the runner adds one dropped first run (default 9: "
+                         "the paper's 10 runs with the first dropped)")
+    ap.add_argument("--repeats", type=int, default=5,
+                    help="runner invocations for --parallel (default 5); each is the paper's procedure, lp_ms is the "
+                         "median of their means (robust to load bursts of a shared host)")
     ap.add_argument("--seq-runs", type=int, default=3, help="timed runs per query in --sequential mode (default 3)")
-    ap.add_argument("--threads", type=int, default=max(1, min(24, (os.cpu_count() or 2) // 2)),
-                    help="OMP_NUM_THREADS for --parallel (default min(24, nproc/2), as reproduce.sh; more threads than "
-                         "idle cores make the timings 10-100x slower)")
-    ap.add_argument("--omp-wait-policy", choices=["active", "passive", "default"], default="active",
-                    help="OMP_WAIT_POLICY of the runner (default active: idle OpenMP threads spin, as they do on an "
-                         "idle machine; on an oversubscribed host libgomp's default throttled spin + futex sleep "
-                         "adds wake-up latency of up to tens of ms per parallel region)")
+    ap.add_argument("--threads", type=int, default=0,
+                    help="OMP_NUM_THREADS for --parallel (default 0: OpenMP's default, all cores, as in the paper's "
+                         "runs; on a loaded host more threads than idle cores make the timings 10-100x slower)")
+    ap.add_argument("--omp-wait-policy", choices=["active", "passive", "default"], default="default",
+                    help="OMP_WAIT_POLICY of the runner (default: unset, as in the paper's runs; active: idle OpenMP "
+                         "threads spin, steadier on a loaded host)")
     ap.add_argument("--results-dir", default=None,
                     help="default results/reproduced (results/quick with --quick, so that a smoke test never "
                          "overwrites the full-run files)")
@@ -163,13 +173,16 @@ def _gip_json(results_dir: Path, B: str, variant: str, R: str | None) -> tuple[f
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     os.chdir(REPO)
+    import numpy as np
     import pandas as pd
 
     B, variant = args.benchmark, args.variant
     R = resolve_R(variant, B, args.R)
-    vdir = variant_dir_name(variant, R, args.quick)
+    tv = args.tensor_variant if variant in ("corrbound_d", "corrbound_e") else "all"
+    vdir = variant_dir_name(variant, R, args.quick, tv)
     default_R = variant == "lpbound" or variant == "corrbound_e" or R == resolve_R(variant, B, None)
-    est_key = variant if default_R else vdir          # e.g. corrbound_d, or corrbound_d_R50000
+    default_tv = tv == "most_selective" or variant not in ("corrbound_d", "corrbound_e")
+    est_key = variant if default_R and default_tv else vdir   # e.g. corrbound_d, or corrbound_d_R50000_most_selective
     tag = f"{est_key}_{B}"
     lp_dir = (REPO / args.lp_root / B / vdir).resolve()
     results_dir = (REPO / (args.results_dir or ("results/quick" if args.quick else "results/reproduced"))).resolve()
@@ -201,6 +214,7 @@ def main(argv=None) -> int:
     if not rep_path.exists() or not json.load(open(rep_path)).get("complete"):
         print(f"[run_lp_timing] no complete LP export in {lp_dir}; run first:\n  .venv/bin/python scripts/export_lps.py "
               f"--benchmark {B} --variant {variant}" + (f" --R {R}" if variant == "corrbound_d" and not default_R else "")
+              + (f" --tensor-variant {tv}" if tv != "all" else "")
               + (" --quick" if args.quick else ""),
               file=sys.stderr)
         return 2
@@ -213,43 +227,51 @@ def main(argv=None) -> int:
     n_par = 3 if args.quick else args.n_runs
     n_rep = 1 if args.quick else args.repeats
     n_seq = 1 if args.quick else args.seq_runs
-    env = dict(os.environ, OMP_NUM_THREADS=str(args.threads), OPENBLAS_NUM_THREADS="1")
+    env = dict(os.environ, OPENBLAS_NUM_THREADS="1")
+    env.pop("OMP_NUM_THREADS", None)
+    if args.threads > 0:
+        env["OMP_NUM_THREADS"] = str(args.threads)
     env.pop("OMP_WAIT_POLICY", None)
     if args.omp_wait_policy != "default":
         env["OMP_WAIT_POLICY"] = args.omp_wait_policy.upper()
     load_before = os.getloadavg()
     t0 = time.perf_counter()
 
-    # ---- parallel (the Table 1 metric); runner's run 0 is an untimed warm-up -> pass n+1
+    # ---- parallel (the Table 1 metric); the runner drops run 0 of every query -> pass n+1 (the paper's 10 runs)
     # The runner is invoked --repeats times (spread over time, against load spikes of a shared host); the runs
     # are concatenated with run_id renumbered 1..repeats*n_runs, i.e. the CSV is the runner output otherwise as-is.
     parts, per_invocation = [], []
     for rep in range(n_rep):
-        tmp_csv = par_csv.with_suffix(f".rep{rep}.tmp")
-        out = _run([str(runner), "--parallel", "--warmup-pass", "--n-runs", str(n_par + 1), "--input-dir",
+        # the runner's output goes to a local temp dir: with the output file on a network filesystem the timed
+        # parallel runs were up to 10x slower on our host
+        tmp_csv = Path(tempfile.gettempdir()) / f"corrbound_lp_{os.getpid()}_{tag}_parallel.rep{rep}.csv"
+        out = _run([str(runner), "--parallel", "--n-runs", str(n_par + 1), "--input-dir",
                     str(lp_dir), "--benchmark", B, "--output-file", str(tmp_csv)], env)
         highs_version = out.splitlines()[0].strip() if out else None
         part = pd.read_csv(tmp_csv)
         tmp_csv.unlink()
-        per_invocation.append(float((part.groupby("query_id").total_time_ns.median() / 1e6).mean()))
+        per_invocation.append(float((part.groupby("query_id").total_time_ns.mean() / 1e6).mean()))
         part["run_id"] = part["run_id"] + rep * n_par
         parts.append(part)
     par = pd.concat(parts).sort_values(["query_id", "run_id"])
     par.to_csv(par_csv, index=False)
-    per_q = par.groupby("query_id").total_time_ns.median() / 1e6
+    per_q = par.groupby("query_id").total_time_ns.mean() / 1e6
+    lp_ms = float(np.median(per_invocation))
     entry = {
-        "lp_ms_mean_over_queries": float(per_q.mean()),
-        "lp_ms": float(per_q.mean()),
+        "lp_ms_mean_over_queries": lp_ms,
+        "lp_ms": lp_ms,
+        "lp_ms_mean_all_invocations": float(per_q.mean()),
         "lp_ms_median_over_queries": float(per_q.median()),
-        "lp_ms_parallel_mean_all_runs": float(par.total_time_ns.mean() / 1e6),
+        "lp_ms_mean_of_per_query_median": float((par.groupby("query_id").total_time_ns.median() / 1e6).mean()),
         "lp_ms_parallel_mean_of_per_query_min": float((par.groupby("query_id").total_time_ns.min() / 1e6).mean()),
         "n_queries": int(per_q.size),
         "n_lps": int(export_rep["n_lps"]),
         "n_runs_parallel": n_par,
         "repeats": n_rep,
         "lp_ms_per_invocation": per_invocation,
-        "threads": args.threads,
+        "threads": args.threads or f"OpenMP default ({os.cpu_count()} cores)",
         "omp_wait_policy": args.omp_wait_policy,
+        "tensor_variant": tv if variant in ("corrbound_d", "corrbound_e") else None,
     }
 
     # ---- sequential: per-LP times + estimates parity vs Python/GLOP
@@ -287,12 +309,6 @@ def main(argv=None) -> int:
         uptime = subprocess.run(["uptime"], capture_output=True, text=True).stdout.strip()
     except OSError:
         uptime = None
-    paper = {}
-    try:
-        pn = json.load(open(REPO / "results" / "paper" / "paper_numbers.json"))["table1_estimation_time_ms"]
-        paper = {"table1": pn.get(variant, {}).get(B)}
-    except (OSError, ValueError, KeyError, AttributeError):
-        pass
     gip_ms, gip_src = _gip_json(results_dir, B, variant, R)
     entry.update({
         "gip_ms": gip_ms, "gip_source": gip_src,
@@ -302,10 +318,11 @@ def main(argv=None) -> int:
         "variant": variant, "R": R, "quick": args.quick, "export_created": export_rep.get("created"),
         "export_tensor_dir": export_rep.get("settings", {}).get("tensor_dir"), "export_pickles": export_rep.get("pickles"),
         "files": {"parallel": par_csv.name, "sequential": None if args.no_sequential else seq_csv.name},
-        "paper": paper, "wall_s": round(time.perf_counter() - t0, 1),
+        "wall_s": round(time.perf_counter() - t0, 1),
         "created": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "note": "lp_ms = mean over queries of the per-query median (over repeats x n_runs timed runs) wall time of solving all "
-                "subquery LPs of the query in parallel (C++ HiGHS, presolve off, JSON parsing excluded). "
+        "note": "lp_ms = median over the invocations (lp_ms_per_invocation) of the mean over queries and timed runs "
+                "(n_runs; the first run of every query dropped) of the wall time of building and solving all subquery "
+                "LPs of the query in parallel (C++ HiGHS, presolve off, JSON parsing excluded), as in the paper's runs. "
                 "Shared host: see load_avg.",
     })
 
@@ -321,28 +338,21 @@ def main(argv=None) -> int:
     old_s = summary.get("corrbound_s")
     measured_s = isinstance(old_s, dict) and not old_s.get("reused_from")  # a timed corrbound_s entry: keep it
     if variant == "corrbound_d" and default_R and not measured_s:
-        s_entry = {k: v for k, v in entry.items() if k not in ("gip_ms", "gip_source", "paper")}
+        s_entry = {k: v for k, v in entry.items() if k not in ("gip_ms", "gip_source")}
         s_gip, s_src = _gip_json(results_dir, B, "corrbound_s", None)
         s_entry.update({"reused_from": "corrbound_d", "gip_ms": s_gip, "gip_source": s_src,
                         "sketch_setting": S_SETTING[B],
                         "note": "placeholder: CorrBound-s's own LPs were not timed, this is CorrBound-d's LP time. The "
                                 "CorrBound-s LPs differ (no join-corr-norm rows, only 2-/3-way sketch rows): time them "
                                 "with export_lps.py / run_lp_timing.py --variant corrbound_s."})
-        try:
-            s_entry["paper"] = {"table1": json.load(open(REPO / "results" / "paper" / "paper_numbers.json"))[
-                "table1_estimation_time_ms"]["corrbound_s"][B]}
-        except (OSError, ValueError, KeyError):
-            pass
         summary["corrbound_s"] = s_entry
     tmp = summary_path.with_suffix(".json.tmp")
     with open(tmp, "w") as f:
         json.dump(summary, f, indent=1)
     os.replace(tmp, summary_path)
 
-    pl = paper.get("table1")
-    pl_txt = (f"{pl['lp']}" if isinstance(pl, dict) else f"{pl}") if pl is not None else "n/a"
-    print(f"[run_lp_timing] {est_key} {B}: LP (all subqueries in parallel, {args.threads} threads) "
-          f"{entry['lp_ms']:.3f} ms mean over {entry['n_queries']} queries (paper: {pl_txt}); sequential sum "
+    print(f"[run_lp_timing] {est_key} {B}: LP (all subqueries in parallel, {entry['threads']} threads) "
+          f"{entry['lp_ms']:.3f} ms mean over {entry['n_queries']} queries; sequential sum "
           f"{entry.get('lp_ms_sequential_sum_mean', float('nan')):.3f} ms; parity ok={parity['ok']} "
           f"(C++ vs Python max |dlog2| sub {parity.get('subqueries', {}).get('max_abs_log2_diff_vs_python')}, "
           f"full {parity.get('full_queries', {}).get('max_abs_log2_diff_vs_python')}); "

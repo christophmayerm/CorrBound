@@ -4,7 +4,8 @@
 Runs build_corrbound_statistics with the paper configuration (tensor_enabled=True,
 join_corr_norms_enabled=True): first the lp-norm statistics (norms / *_mcv / *_histogram
 tables = LpBound's precomputation), then the intra-relation join correlation norms
-(corr_norms table; empty for JOBlight). Writes <results-dir>/precompute/<bench>/statistics_time.json.
+(corr_norms table; empty for JOBlight). Writes <results-dir>/precompute/<bench>/statistics_time.json, including
+LpBound's space (lpbound_mb = rows of the norms table x 12 lp-norms x 8 bytes, MB = 10^6 bytes).
 
 By default the build runs on a temporary COPY of data/duckdb/<bench>_duckdb.db (the tables are
 dropped and recreated, which needs an exclusive write lock; the copy keeps concurrent readers of
@@ -33,6 +34,8 @@ import shutil
 import sys
 import time
 from pathlib import Path
+
+import duckdb
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
@@ -126,6 +129,11 @@ def main():
                 t2 = time.time()
                 runs.append({"lp_norm_statistics_s": round(t1 - t0, 3), "corr_norms_s": round(t2 - t1, 3),
                              "wall_s": round(t2 - t0, 3), "load_avg": load_avg(), "lp_tags": lp_tags, "corr_tags": corr_tags})
+            # LpBound's space (Table 2), as in LpBound's space_usage.py: rows of the norms table x 12 lp-norms
+            # (l0..l10, l_inf) x 8 bytes; MB = 10^6 bytes
+            con = duckdb.connect(str(db_file if args.in_place else target), read_only=True)
+            norms_rows = con.execute("SELECT COUNT(*) FROM norms").fetchone()[0]
+            con.close()
         finally:
             DatabaseManager.__init__ = orig_init
             DatabaseManager.create_or_load_db = orig_load
@@ -152,6 +160,8 @@ def main():
             "corr_norms_sql_sum_s": round(sum(corr_tags.values()), 3),
             "lp_norm_tags_s": {k: round(v, 3) for k, v in lp_tags.items()},
             "corr_norm_tags_s": {k: round(v, 3) for k, v in corr_tags.items()},
+            "lpbound_mb": round(norms_rows * 12 * 8 / 1e6, 6),
+            "norms_rows": norms_rows,
             "config": {"tensor_enabled": True, "join_corr_norms_enabled": not args.no_corr_norms, "p_max": config.p_max,
                        "num_mcvs": config.num_mcvs, "num_buckets": config.num_buckets},
             "db": "copy of " + str(db_file.relative_to(REPO)) if not args.in_place else str(db_file.relative_to(REPO)),
@@ -169,7 +179,7 @@ def main():
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(out, indent=2) + "\n")
         print(f"[{bench}] statistics: {out['wall_s']} s (lp-norm {out['lp_norm_statistics_s']} s, "
-              f"corr norms {out['corr_norms_s']} s) -> {p.relative_to(REPO) if p.is_relative_to(REPO) else p}", flush=True)
+              f"corr norms {out['corr_norms_s']} s; LpBound space {out['lpbound_mb']} MB) -> {p.relative_to(REPO) if p.is_relative_to(REPO) else p}", flush=True)
 
 
 if __name__ == "__main__":

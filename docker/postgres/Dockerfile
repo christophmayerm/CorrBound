@@ -1,4 +1,4 @@
-# PostgreSQL 13 + pg_hint_plan for CorrBound's end-to-end evaluation (paper Fig. 5, Table 3).
+# PostgreSQL 13.14 + pg_hint_plan for CorrBound's end-to-end evaluation (paper Fig. 5, Table 3).
 #
 # The paper used PostgreSQL 13.14 with pg_hint_plan (PG13 branch) and the memory settings in
 # postgresql.paper.conf. Build context = this directory (small); the IMDB CSVs and the SQL
@@ -12,10 +12,9 @@
 #     -v corrbound-pg13-data:/var/lib/postgresql/data \
 #     corrbound-pg13
 #
-# Base image: Debian bookworm, PostgreSQL 13.23 (last 13.x) from apt.postgresql.org; PG_MAJOR and
-# PG_VERSION are set by the base image. For the paper's exact minor version use
-#   docker build --build-arg PG_IMAGE=postgres:13.14-bookworm -t corrbound-pg13 docker/postgres
-ARG PG_IMAGE=postgres:13-bookworm
+# Base image: Debian bookworm with PostgreSQL 13.14, the version of the paper; PG_MAJOR and PG_VERSION are set
+# by the base image.
+ARG PG_IMAGE=postgres:13.14-bookworm
 FROM ${PG_IMAGE}
 
 # Tag (or branch, e.g. PG13 = the moving PG13 branch) of https://github.com/ossc-db/pg_hint_plan.

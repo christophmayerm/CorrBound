@@ -2,25 +2,26 @@
 """Estimation-time experiment of Table 1 (CorrBound rows "GIP + LP" and the LpBound row), on the GIP values and LPs
 of the Python path (the Python estimator of the accuracy experiments).
 
-What is timed (mean over the 70 JOBlight / 146 STATS queries):
-  GIP  the generalized inner products of all connected 2..5-relation subsets of a query, kernel-only: the native C
-       kernels (src/corrbound/native, corrbound.tensor.gip_timing), warm, best of N calls per query, measured by the
-       accuracy experiment (benchmarks/experiments/accuracy_acyclic_tensor.py) on the same pickles and with the same
-       tensor variant as the estimates; every value is checked against the Python path, whose own GIP time is kept
-       in the JSON (python_paper_path). SQL parsing, statistics fetching and Python overhead are not included.
-       CorrBound-s: the sketch arithmetic of all 2-/3-way joins, kernel-only (scripts/run_sketches.py).
-  LP   build+solve of the Berge LPs of ALL connected subqueries of a query, solved in parallel by
-       the C++ HiGHS runner (one warm HiGHS per thread), mean over queries of the per-query median.
+What is timed (mean over the 70 JOBlight / 146 STATS queries), as in the paper's runs:
+  GIP  the generalized inner products of all connected 2..5-relation subsets of a query, by the Python implementation
+       with the most_selective tensor variant, one call per query, the sum of the timers around its GIPs (row fetch,
+       dense conversion, products), measured by the accuracy experiment (benchmarks/experiments/accuracy_acyclic_tensor.py).
+       The JSON also keeps the time in the variant of the estimates and the native C kernels' time.
+       CorrBound-s: the torch sketch inner products of all 2-/3-way joins, one call per query (scripts/run_sketches.py).
+  LP   build+solve of the Berge LPs (most_selective variant) of ALL connected subqueries of a query, solved in
+       parallel by the C++ HiGHS runner (one HiGHS per thread, presolve off, OpenMP defaults), per query 10 runs with
+       the first dropped, mean over queries and runs; the median of 5 such invocations.
 (The whole native per-query pipeline, parsing and statistics included, is scripts/run_estimation_optimized.py.)
 
 Steps per benchmark and estimator, each skipped when its outputs already exist (--force redoes them):
   (a) GIP timing + estimates: python -m benchmarks.experiments.accuracy_acyclic_tensor --benchmark B --R R
       -> <results-dir>/accuracy_acyclic/<B>/gip_time_corrbound_d_<B>_R<R>.json   (CorrBound-d/-e only; a JSON
       without the "implementation" field, i.e. an older Python-timed one, is redone)
-  (b) LP export:  scripts/export_lps.py --benchmark B --variant V      -> output/lp_json/<B>/<V>[_R<R>]/
+  (b) LP export:  scripts/export_lps.py --benchmark B --variant V [--tensor-variant most_selective]
+                  -> output/lp_json/<B>/<V>[_R<R>_most_selective]/
   (c) LP timing:  scripts/run_lp_timing.py --benchmark B --variant V   -> <results-dir>/estimation_time/<B>/
 and finally prints Table-1-style lines, e.g.
-  CorrBound-d  joblight: GIP 0.54 ms + LP 0.29 ms   (paper: 8.48 + 0.74)   [GIP: native C, 8 thread(s), best of 10]
+  CorrBound-d  joblight: GIP 0.54 ms + LP 0.29 ms   [GIP: native C, 8 thread(s), best of 10]
 
 Estimators: lpbound, corrbound_d (R: joblight 250000, stats 15000), corrbound_e (R = 9000000). CorrBound-s (not run
 here) has LPs of its own (export_lps.py / run_lp_timing.py --variant corrbound_s; until they are timed, the table shows
@@ -47,7 +48,6 @@ from export_lps import resolve_R  # noqa: E402
 from run_lp_timing import _gip_json  # noqa: E402
 
 N_QUERIES = {"joblight": 70, "stats": 146}
-DEFAULT_THREADS = max(1, min(24, (os.cpu_count() or 2) // 2))
 LABEL = {"lpbound": "LpBound", "corrbound_d": "CorrBound-d", "corrbound_s": "CorrBound-s", "corrbound_e": "CorrBound-e"}
 
 
@@ -63,17 +63,19 @@ def build_parser() -> argparse.ArgumentParser:
                     help="default results/reproduced (results/quick with --quick)")
     ap.add_argument("--tensor-dir", default=None, help="pickle directory passed to the sub-steps "
                     "(default: their default, output/tensor_objs)")
-    ap.add_argument("--threads", type=int, default=DEFAULT_THREADS,
-                    help=f"OpenMP threads of the LP runner (default min(24, nproc/2) = {DEFAULT_THREADS}, as reproduce.sh; "
-                         "more threads than idle cores make the timings 10-100x slower)")
-    ap.add_argument("--n-runs", type=int, default=10, help="timed parallel runs per query (default 10)")
+    ap.add_argument("--threads", type=int, default=0,
+                    help="OpenMP threads of the LP runner (default 0: OpenMP's default, as in the paper's runs; on a "
+                         "loaded host more threads than idle cores make the timings 10-100x slower)")
+    ap.add_argument("--n-runs", type=int, default=9,
+                    help="timed parallel runs per query; the runner adds a dropped first run (default 9: the paper's 10 runs "
+                         "with the first dropped)")
     ap.add_argument("--quick", action="store_true", help="few queries in every step (smoke test; the LP exports go "
                     "to separate *_quick dirs and the results to results/quick unless --results-dir is given; "
                     "full-run entries are never overwritten by a --quick run)")
     ap.add_argument("--skip-gip", action="store_true", help="do not run the accuracy/GIP step (a)")
     ap.add_argument("--force", action="store_true", help="redo every step")
     ap.add_argument("--print-only", action="store_true", help="only print the Table 1 lines from existing outputs (and "
-                    "refresh gip_ms/gip_source of the summaries; never in the read-only snapshot results/authors_run_*)")
+                    "refresh gip_ms/gip_source of the summaries)")
     return ap
 
 
@@ -125,6 +127,8 @@ def step_export(args, B: str, variant: str, R: str | None) -> int:
     cmd = [sys.executable, str(REPO / "scripts" / "export_lps.py"), "--benchmark", B, "--variant", variant]
     if variant == "corrbound_d" and R:
         cmd += ["--R", R]
+    if variant in ("corrbound_d", "corrbound_e"):
+        cmd += ["--tensor-variant", "most_selective"]  # the LPs of the paper's timing runs
     if args.quick:
         cmd.append("--quick")
     if args.force:
@@ -146,13 +150,6 @@ def step_timing(args, rd: Path, B: str, variant: str, R: str | None) -> int:
     return _run(cmd)
 
 
-def _paper(B: str, est: str):
-    try:
-        return json.load(open(REPO / "results" / "paper" / "paper_numbers.json"))["table1_estimation_time_ms"][est][B]
-    except (OSError, ValueError, KeyError):
-        return None
-
-
 def _gip_method(path: Path | None) -> str:
     """'   [GIP: <implementation>, <threads> threads, best of <n>]' from a gip_time_*.json, if it records the method."""
     try:
@@ -162,24 +159,24 @@ def _gip_method(path: Path | None) -> str:
     impl = d.get("implementation")
     if not impl:
         return "   [GIP: Python path, first call per query]" if d else ""
-    return f"   [GIP: {impl.split(',')[0].split(' (')[0]}, {d.get('threads')} thread(s), best of {d.get('n_best')}]"
+    how = "one call per query" if d.get("n_best") == 1 else f"best of {d.get('n_best')}"
+    tv = f", {d['tensor_variant_timed']}" if d.get("tensor_variant_timed") else ""
+    return f"   [GIP: {impl.split(',')[0].split(' (')[0]}{tv}, {how}]"
 
 
 def print_table(rd: Path, benches: list[str], estimators: list[str]) -> None:
     """Print the Table 1 lines. The GIP part is read from the current GIP timing JSON of the accuracy / sketch run
-    (it may be newer than the LP timing); the summary's gip_ms/gip_source are refreshed to match it, except in the
-    authors' snapshot results/authors_run_* (tracked in git, read-only)."""
-    snapshot = rd.name.startswith("authors_run_")
-    print("\nTable 1 (ms per query incl. all connected subqueries, mean over queries; GIP kernel-only, LP C++ HiGHS)")
+    (it may be newer than the LP timing); the summary's gip_ms/gip_source are refreshed to match it."""
+    print("\nTable 1 (ms per query incl. all connected subqueries, mean over queries; the paper's method: GIP Python, LP C++ HiGHS)")
     for B in benches:
         sp = rd / "estimation_time" / B / f"summary_{B}.json"
         summ = json.load(open(sp)) if sp.exists() else {}
         changed = False
         for est in estimators + (["corrbound_s"] if "corrbound_d" in estimators else []):
-            e, p = summ.get(est), _paper(B, est)
+            e = summ.get(est)
             lp = f"{e['lp_ms']:.2f} ms" if e and e.get("lp_ms") is not None else "pending"
             if est == "lpbound":
-                print(f"  {LABEL[est]:<12} {B:<8}: LP {lp}   (paper: {p}, the value printed in the paper)")
+                print(f"  {LABEL[est]:<12} {B:<8}: LP {lp}")
                 continue
             # GIP from the current timing JSON of the accuracy / sketch run (it may be newer than the summary)
             R = (e or {}).get("R") or (resolve_R(est, B, None) if est != "corrbound_s" else None)
@@ -190,14 +187,10 @@ def print_table(rd: Path, benches: list[str], estimators: list[str]) -> None:
             if gip is None and e:
                 gip = e.get("gip_ms")
             gtxt = f"{gip:.2f} ms" if gip is not None else "pending"
-            ptxt = f"{p['gip']} + {p['lp']}" if isinstance(p, dict) else str(p)
-            extra = (" (LP: CorrBound-d's LP time; CorrBound-s's own LPs are timed with --with-sketches)"
+            extra = (" (LP: CorrBound-d's LP time; CorrBound-s's own LPs are timed after run_sketches.py)"
                      if e and e.get("reused_from") else "")
-            print(f"  {LABEL[est]:<12} {B:<8}: GIP {gtxt} + LP {lp}   (paper: {ptxt}){extra}{_gip_method(REPO / src if src else None)}")
-        if changed and snapshot:
-            print(f"  ({sp.relative_to(REPO) if sp.is_relative_to(REPO) else sp}: the snapshot is read-only, gip_ms/gip_source "
-                  "not refreshed)")
-        elif changed:
+            print(f"  {LABEL[est]:<12} {B:<8}: GIP {gtxt} + LP {lp}{extra}{_gip_method(REPO / src if src else None)}")
+        if changed:
             tmp = sp.with_suffix(".json.tmp")
             with open(tmp, "w") as f:
                 json.dump(summ, f, indent=1)

@@ -1,16 +1,15 @@
-# CorrBound (SIGMOD 2026) reproducibility: experiment container + optional PostgreSQL 13 (Fig 5 / Table 3).
+# CorrBound (SIGMOD 2026) reproducibility: experiment container + PostgreSQL 13.14 (Fig 5 / Table 3).
 # Full instructions: docs/DOCKER.md.  Run all commands from the repository root.
 #
-#   GIT_COMMIT=$(git rev-parse --short HEAD) docker compose build   # corrbound image (~10 min; HiGHS build)
-#   docker compose run --rm corrbound ./reproduce.sh --figures-only
-#   docker compose run --rm corrbound ./reproduce.sh --quick
-#   docker compose run --rm corrbound ./reproduce.sh --core
-#   # --full = --core + sketches + PostgreSQL: see docs/DOCKER.md (the IMDB CSVs must exist before
-#   # the postgres service is started for the first time)
+#   GIT_COMMIT=$(git rev-parse --short HEAD) docker compose --profile postgres build
+#   docker compose run --rm corrbound ./reproduce.sh --setup-only  # IMDB + DuckDB databases (before the postgres service)
+#   docker compose up -d postgres                                # loads IMDB on its first start
+#   docker compose run --rm corrbound ./reproduce.sh --quick     # smoke test
+#   docker compose run --rm corrbound ./reproduce.sh             # all experiments
 #
 # IMDB CSVs (3.7 GB): by default downloaded on first use into the named volume `imdb-csv`. To use an
 # existing copy instead, set CORRBOUND_IMDB_DIR to its ABSOLUTE path on the host, e.g.
-#   CORRBOUND_IMDB_DIR=/data/imdb_csv docker compose run --rm corrbound ./reproduce.sh --core
+#   CORRBOUND_IMDB_DIR=/data/imdb_csv docker compose run --rm corrbound ./reproduce.sh
 # (it is bind-mounted at /data/imdb in both services).
 #
 # Outputs are bind-mounted into this checkout (results/, figures/, tables/, output/, logs/), so they are
@@ -22,16 +21,16 @@ services:
     build:
       context: .
       args:
-        WITH_SKETCHES: "${WITH_SKETCHES:-0}"   # 1 = bake torch + kwisehash into the image (--with-sketches, --full)
+        WITH_SKETCHES: "${WITH_SKETCHES:-1}"   # 1 = bake torch + kwisehash (CorrBound-s) into the image
         GIT_COMMIT: "${GIT_COMMIT:-unknown}"   # recorded in the reproduce.sh logs: GIT_COMMIT=$(git rev-parse --short HEAD) docker compose build
     image: corrbound:sigmod26
     working_dir: /workspace
     init: true
-    command: ["./reproduce.sh", "--core"]
+    command: ["./reproduce.sh"]
     environment:
       CORRBOUND_IMDB_CACHE: /data/imdb    # IMDB CSVs are read from / downloaded into this directory
       CORRBOUND_IMDB_BIND: "${CORRBOUND_IMDB_DIR:-}"   # non-empty = /data/imdb is YOUR host directory: never chmod'ed
-      # connection of the optional --with-postgres step (service `postgres` below)
+      # connection of the PostgreSQL experiment (service `postgres` below)
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: postgres
@@ -53,7 +52,7 @@ services:
     build:
       context: docker/postgres
       args:
-        PG_IMAGE: "${PG_IMAGE:-postgres:13-bookworm}"   # postgres:13.14-bookworm = the paper's exact minor version
+        PG_IMAGE: "${PG_IMAGE:-postgres:13.14-bookworm}"   # PostgreSQL 13.14, as in the paper
     image: corrbound-pg13
     shm_size: 8g                        # parallel hash joins need more than Docker's 64 MB /dev/shm
     environment:

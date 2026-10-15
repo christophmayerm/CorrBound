@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Generate the paper's LaTeX tables (Table 1-3) from results/paper or results/reproduced.
 
-    python scripts/make_tables.py --source reproduced    # tables/table{1,2,3}_*.tex (+ *_vs_paper.tex)
-    python scripts/make_tables.py --source paper         # tables/paper/table{1,2,3}_*.tex (+ *_vs_paper.tex)
+    python scripts/make_tables.py --source reproduced    # tables/table{1,2,3}_*.tex
+    python scripts/make_tables.py --source paper         # tables/paper/table{1,2,3}_*.tex
 
 Written files (booktabs, each a `table` float that can be \\input into a document):
     <out>[/paper]/table1_estimation_time.tex      Table 1  estimation time (ms)
     <out>[/paper]/table2_precompute_space.tex     Table 2  precompute time (s) / extra space (MB)
     <out>[/paper]/table3_q68_plans.tex            Table 3  JOBlight-Q68 plans and execution times
-    ... and the same names with suffix _vs_paper: every cell is 'value (paper value)'.
     <out>/preview.tex (+ preview.pdf)            wrapper that \\input's every table that exists
 
 Cell provenance marks:
@@ -140,6 +139,9 @@ def value(res: ps.Resolver, item: str, what: str, relpaths, extract, pdf=None, d
         from_paper = ps.is_under(p, res.paper_dir)
         if from_paper and isinstance(pdf, (int, float)) and pdf and abs(float(v) / pdf - 1) > 0.01:
             res.record(item, what, p, "pdf", note=f"paper PDF {pdf}")
+            if not hasattr(res, "pdf_overrides"):
+                res.pdf_overrides = []
+            res.pdf_overrides.append((item, what, float(v), pdf, ps.rel(p)))
             return pdf_val(pdf)
         res.record(item, what, p, o, note=f"{v:.4g}")
         return Val(float(v), origin_of(o), ps.rel(p), digits, n=n_of(p) if n_of else None, from_paper_dir=from_paper)
@@ -175,25 +177,29 @@ def _gip_method(res: ps.Resolver, src: str) -> str | None:
         return None
     impl = str(d["implementation"])
     what = ("native C kernels" if impl.startswith("native") else "NumPy batch kernel" if impl.startswith("NumPy")
-            else "Python implementation")
+            else "Python/torch implementation" if impl.startswith("Python/torch") else "Python implementation")
+    if d.get("tensor_variant_timed"):
+        what += f" ({d['tensor_variant_timed'].replace('_', chr(92) + '_')} variant)"
     th, nb = d.get("threads"), d.get("n_best")
-    if th:
-        what += f", {th} thread{'s' if th != 1 else ''}"
-    if nb:
-        what += f", best of {nb} warm calls per query"
+    if nb == 1:
+        what += ", one call per query"
+    else:
+        if th:
+            what += f", {th} thread{'s' if th != 1 else ''}"
+        if nb:
+            what += f", best of {nb} warm calls per query"
     return what
 
 
 def collect_table1(res: ps.Resolver, pn: dict) -> dict:
-    """{'cells': {est: {bench: Val | (gip Val, lp Val)}}, 'paper': {est: {bench: paper number}}}."""
+    """{'cells': {est: {bench: Val | (gip Val, lp Val)}}, ...}."""
     t1 = pn.get("table1_estimation_time_ms", {})
-    out: dict = {"cells": {}, "paper": {}, "rdir": ps.rel(res.repro_dir), "notes": [], "partial": [], "gip_methods": {}}
+    out: dict = {"cells": {}, "rdir": ps.rel(res.repro_dir), "notes": [], "partial": [], "gip_methods": {}}
     for bench in BENCHES:
         L = ps.BENCH_LABEL[bench]
         summ = f"estimation_time/{bench}/summary_{bench}.json"
         for est in T1_ROWS:
             paper = t1.get(est, {}).get(bench) if isinstance(t1.get(est), dict) else None
-            out["paper"].setdefault(est, {})[bench] = paper
             if est in COMPETITORS:
                 out["cells"].setdefault(est, {})[bench] = pdf_val(paper, origin="competitor")
                 continue
@@ -221,7 +227,8 @@ def collect_table1(res: ps.Resolver, pn: dict) -> dict:
             if reused and lp.origin in ("measured", "fallback"):
                 out["notes"].append(f"{L}: the {ps.LABELS[est]} LP cell shows the {ps.LABELS.get(reused, reused)} LP time; "
                                     f"its own LPs (no join-correlation rows, only 2-/3-way sketch rows) are timed with "
-                                    f"--with-sketches (variant corrbound_s of export_lps.py and run_lp_timing.py).")
+                                    f"the sketches step (variant corrbound_s of export_lps.py and run_lp_timing.py).")
+    out["pdf_overrides"] = [o for o in getattr(res, "pdf_overrides", []) if o[0] == "table1"]
     return out
 
 
@@ -232,25 +239,10 @@ def t1_cell(c, tex=True) -> str:
     return c.text(tex)
 
 
-def t1_paper_cell(p) -> str:
-    if p is None:
-        return "--"
-    if isinstance(p, dict):
-        return f"{fmt_num(p['gip'], None)} + {fmt_num(p['lp'], None)}"
-    return fmt_num(p, None)
-
-
-def render_table1(t1: dict, source: str, vs_paper: bool) -> str:
-    lines = [r"\begin{tabular}{lll}" if vs_paper else r"\begin{tabular}{lrr}", r"\toprule",
-             r"Estimator & JOBlight & STATS \\", r"\midrule"]
+def render_table1(t1: dict, source: str) -> str:
+    lines = [r"\begin{tabular}{lrr}", r"\toprule", r"Estimator & JOBlight & STATS \\", r"\midrule"]
     for est in T1_ROWS:
-        cells = []
-        for b in BENCHES:
-            c = t1["cells"][est][b]
-            s = t1_cell(c)
-            if vs_paper:
-                s = f"{s} ({t1_paper_cell(t1['paper'][est][b])})"
-            cells.append(s)
+        cells = [t1_cell(t1["cells"][est][b]) for b in BENCHES]
         lines.append(f"{ps.LABELS[est]} & " + " & ".join(cells) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     meth = {e: m for e, m in (t1.get("gip_methods") or {}).items() if m}
@@ -259,8 +251,9 @@ def render_table1(t1: dict, source: str, vs_paper: bool) -> str:
         for e, m in meth.items():
             if m:
                 groups.setdefault(m, []).append(ps.LABELS[e])
-        gip_txt = ("GIP = time of the generalized inner products only (kernel time; parsing, statistics lookup and "
-                   "result assembly excluded; " + "; ".join(f"{'/'.join(v)}: {m}" for m, v in groups.items()) + ")")
+        gip_txt = ("GIP = time of the generalized inner products of the query, measured as in the paper's runs "
+                   "(parsing, statistics lookup and LP excluded; " + "; ".join(f"{'/'.join(v)}: {m}" for m, v in groups.items())
+                   + ")")
     elif source == "paper":
         gip_txt = "GIP = time of the generalized inner products, as measured for the paper"
     else:
@@ -269,16 +262,18 @@ def render_table1(t1: dict, source: str, vs_paper: bool) -> str:
               else "LpBound: build and solve of its LPs with the same runner.")
     cap = ("Wall-clock time (ms) to estimate a query and all its connected subqueries, averaged over the queries. "
            f"CorrBound variants: GIP + LP. {gip_txt}; LP = build and solve of the LPs of all subqueries of a query in "
-           f"parallel (C++ HiGHS runner). {lp_txt} SafeBound, UCISketch, FactorJoin, BayesCard, DeepDB: numbers of "
-           "the paper (not re-run).")
+           f"parallel (C++ HiGHS runner, OpenMP defaults, per query 10 runs with the first dropped, as in the paper's runs; median of 5 invocations). "
+           f"{lp_txt} SafeBound, UCISketch, FactorJoin, BayesCard, DeepDB: numbers of the paper (not re-run).")
+    for item, what, v, pdf, src in t1.get("pdf_overrides", []):
+        if item == "table1":
+            cap += (f" {what}: the paper's result file ({src.replace('_', chr(92) + '_')}) gives {v:.2f}, the PDF "
+                    f"{pdf}; the cell shows the PDF value.")
     if t1.get("notes"):
         cap += " " + " ".join(n.replace("_", "\\_") for n in t1["notes"])
     if t1.get("partial"):
         cap += (r" \textbf{Partial run} (" + t1["rdir"].replace("_", "\\_") + "): " + ", ".join(t1["partial"])
-                + " queries only (the paper's numbers are means over all queries).")
-    if vs_paper:
-        cap += " Each cell: this run (paper)."
-    return _wrap(lines, cap, "tab:estimation-time" + ("-vs-paper" if vs_paper else ""), source, rdir=t1.get("rdir"))
+                + " queries only (a full run averages over all queries).")
+    return _wrap(lines, cap, "tab:estimation-time", source, rdir=t1.get("rdir"))
 
 
 # ----------------------------------------------------------------------------
@@ -353,7 +348,9 @@ def collect_table2(res: ps.Resolver, pn: dict) -> dict:
         pre = f"precompute/{b}"
         lpt = value(res, "table2", f"{L} LpBound stats time", f"{pre}/statistics_time.json",
                     lambda p: _stat_parts(ps.load_json(p))["lpnorm"], pdf("lpbound", b, 0))
-        out["cells"]["lpbound"][b] = (lpt, out["cells"]["lpbound"][b][1])
+        lps = value(res, "table2", f"{L} LpBound space", f"{pre}/statistics_time.json",
+                    lambda p: ps.load_json(p).get("lpbound_mb"), pdf("lpbound", b, 1))
+        out["cells"]["lpbound"][b] = (lpt, lps)
         corr, _, _ = ps.resolve_value(res, f"{pre}/statistics_time.json", lambda p: _stat_parts(ps.load_json(p))["corr"])
         if corr is not None:
             out["notes"].append(f"{L}: join-correlation-norm statistics took {corr:.1f} s (not included above).")
@@ -399,8 +396,6 @@ def _table2_partial_note(res: ps.Resolver, out: dict, sm_stats_rel: str) -> None
             if b == "sm" and est in ("corrbound_s", "corrbound_e"):
                 continue  # same cell as CorrBound-d
             for i, what in enumerate(("time", "space")):
-                if est == "lpbound" and b != "sm" and what == "space":
-                    continue  # never re-measured (dagger in every run)
                 expected += 1
                 v = out["cells"][est][b][i]
                 if v.origin == "measured" and not v.from_paper_dir:
@@ -421,9 +416,9 @@ def _table2_partial_note(res: ps.Resolver, out: dict, sm_stats_rel: str) -> None
     out["partial"] = notes
 
 
-def render_table2(t2: dict, source: str, vs_paper: bool) -> str:
+def render_table2(t2: dict, source: str) -> str:
     cols = ("joblight", "stats", "sm")
-    spec = "l" + ("ll" if vs_paper else "rr") * 3
+    spec = "l" + "rr" * 3
     lines = [rf"\begin{{tabular}}{{{spec}}}", r"\toprule",
              r"Estimator & \multicolumn{2}{c}{JOBlight} & \multicolumn{2}{c}{STATS} & \multicolumn{2}{c}{SM} \\",
              r"\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}",
@@ -432,27 +427,21 @@ def render_table2(t2: dict, source: str, vs_paper: bool) -> str:
         cells = []
         for b in cols:
             t, s = t2["cells"][est][b]
-            pv = t2["paper"][est][b]
-            for i, v in enumerate((t, s)):
-                txt = v.text(True)
-                if vs_paper:
-                    txt += f" ({fmt_num(pv[i], None) if pv else '--'})"
-                cells.append(txt)
+            cells += [t.text(True), s.text(True)]
         lines.append(f"{ps.LABELS[est]} & " + " & ".join(cells) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     cap = ("Precompute time (s) and extra space (MB) for statistics. CorrBound-d: tensor rank 250k (15k), CorrBound-s: "
            "5x4096 (5x512) sketches for JOBlight (STATS); CorrBound-e: all degree vectors (rank 9M). CorrBound-d/-e time = "
            "processing of the extracted degree vectors: greedy rank truncation with the H\\\"older supplements + 2-way SVD "
            "(tensor\\_time.json; the DuckDB degree-vector extraction is not included); space = k-way pickle + two-way "
-           "SVD pickle (MB = $2^{20}$ bytes). LpBound time = lp-norm statistics build with DuckDB. Competitors: "
+           "SVD pickle (MB = $2^{20}$ bytes). LpBound time = lp-norm statistics build with DuckDB; LpBound space = 12 lp-norms of 8 bytes per row of the "
+           "norms table (MB = $10^6$ bytes; SM: size of the statistics pickle). Competitors: "
            "numbers of the paper (not re-run).")
     if t2.get("notes"):
         cap += " " + " ".join(n.replace("_", "\\_") for n in t2["notes"])
     if t2.get("partial"):
         cap += " " + " ".join(n.replace("_", "\\_") for n in t2["partial"])
-    if vs_paper:
-        cap += " Each cell: this run (paper)."
-    return _wrap(lines, cap, "tab:precompute" + ("-vs-paper" if vs_paper else ""), source, small=True, rdir=t2.get("rdir"))
+    return _wrap(lines, cap, "tab:precompute", source, small=True, rdir=t2.get("rdir"))
 
 
 # ----------------------------------------------------------------------------
@@ -516,40 +505,32 @@ def normalize_q68(d) -> list[dict]:
 
 def collect_table3(res: ps.Resolver) -> dict:
     p, o = res.find("evaluation_time/joblight/q68_plans.json", fallback=True)
-    paper_rows = [dict(r) for r in ps.PAPER_TABLE3]
     if p is not None:
         raw = ps.load_json(p)
         rows = normalize_q68(raw)
         res.record("table3", "Q68 plans", p, o, n=len(rows))
         server = ps.deep_get(raw, "server", "server_version") if isinstance(raw, dict) else None
-        return {"rows": rows, "origin": origin_of(o), "paper": paper_rows, "file": ps.rel(p), "server": server,
+        return {"rows": rows, "origin": origin_of(o), "file": ps.rel(p), "server": server,
                 "rdir": ps.rel(res.repro_dir)}
     if res.source == "paper":
         res.record("table3", "Q68 plans", None, "pdf", note="rows as printed in the paper")
-        return {"rows": [dict(r, origin="pdf") for r in paper_rows], "origin": "pdf", "paper": paper_rows, "file": None,
+        return {"rows": [dict(r, origin="pdf") for r in ps.PAPER_TABLE3], "origin": "pdf", "file": None,
                 "rdir": ps.rel(res.repro_dir)}
     res.record("table3", "Q68 plans", None, "missing", note="run scripts/run_postgres_evaluation.py (optional Postgres experiment)")
-    return {"rows": [], "origin": "missing", "paper": paper_rows, "file": None, "rdir": ps.rel(res.repro_dir)}
+    return {"rows": [], "origin": "missing", "file": None, "rdir": ps.rel(res.repro_dir)}
 
 
 def _tt(s: str) -> str:
     return r"\texttt{" + s.replace("_", r"\_") + "}"
 
 
-def render_table3(t3: dict, source: str, vs_paper: bool) -> str:
+def render_table3(t3: dict, source: str) -> str:
     lab = {"truecardinality": "TrueCard", "truecard": "TrueCard", **ps.LABELS}
     mark = TEX_MARK.get(t3["origin"], "")
-    head = r"Estimator & Paral. & Join order & Join operators & Time (s)" + (r" & Paper plan \\" if vs_paper else r" \\")
-    lines = [r"\begin{tabular}{llllr" + ("l" if vs_paper else "") + "}", r"\toprule", head, r"\midrule"]
-    paper_idx = {(r["estimator"], r["parallel"]): r for r in t3["paper"]}
+    lines = [r"\begin{tabular}{llllr}", r"\toprule", r"Estimator & Paral. & Join order & Join operators & Time (s) \\",
+             r"\midrule"]
     if not t3["rows"]:
-        n = 6 if vs_paper else 5
-        lines.append(rf"\multicolumn{{{n}}}{{l}}{{run the optional Postgres experiment (docs/POSTGRES.md)}} \\")
-        if vs_paper:
-            lines.append(r"\midrule")
-            for r in t3["paper"]:
-                lines.append(f"{lab.get(r['estimator'], r['estimator'])} & {'on' if r['parallel'] else 'off'} & -- & -- & -- ({r['time_s']:.3f}) & "
-                             f"{_tt(r['join_order'])}: {r['join_operators']} \\\\")
+        lines.append(r"\multicolumn{5}{l}{run the optional Postgres experiment (docs/POSTGRES.md)} \\")
     else:
         prev = None
         for r in t3["rows"]:
@@ -560,15 +541,6 @@ def render_table3(t3: dict, source: str, vs_paper: bool) -> str:
             est = r["estimator"]
             cells = [lab.get(est, est), "on" if r["parallel"] else ("off" if r["parallel"] is not None else "?"),
                      _tt(r["join_order"]), r["join_operators"], t]
-            if vs_paper:
-                pr = paper_idx.get(("truecardinality" if est == "truecard" else est, r["parallel"]))
-                if pr:
-                    cells[4] += f" ({pr['time_s']:.3f})"
-                    same = pr["join_order"].replace(" ", "") == r["join_order"].replace(" ", "") and \
-                        pr["join_operators"].replace(" ", "") == r["join_operators"].replace(" ", "")
-                    cells.append("same" if same else f"{_tt(pr['join_order'])}: {pr['join_operators']}")
-                else:
-                    cells.append("--")
             lines.append(" & ".join(cells) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     cap = ("Query plans and execution times for JOBlight-Q68 under different cardinality estimators (injected via "
@@ -576,10 +548,8 @@ def render_table3(t3: dict, source: str, vs_paper: bool) -> str:
     if t3["origin"] == "pdf":
         cap += r" $^{\dagger}$Rows as printed in the paper."
     if t3.get("server"):
-        cap += f" This run: PostgreSQL {t3['server']} (paper: PostgreSQL 13.14)."
-    if vs_paper:
-        cap += " Time column: this run (paper)."
-    return _wrap(lines, cap, "tab:q68" + ("-vs-paper" if vs_paper else ""), source, small=True, rdir=t3.get("rdir"))
+        cap += f" This run: PostgreSQL {t3['server']}."
+    return _wrap(lines, cap, "tab:q68", source, small=True, rdir=t3.get("rdir"))
 
 
 # ----------------------------------------------------------------------------
@@ -621,7 +591,7 @@ def write_preview(out_root: Path, include_optimized: bool = True, label: str = "
     in <out_root>/paper/ if that exists (--source paper --out <out_root>), else in tables/paper/ (the default)."""
     names = ["table1_estimation_time", "table2_precompute_space", "table3_q68_plans"]
     def block(prefix, extra=()):
-        items = [f"{prefix}{n}{s}.tex" for n in names for s in ("", "_vs_paper")] + list(extra)
+        items = [f"{prefix}{n}.tex" for n in names] + list(extra)
         return "\n".join(rf"\IfFileExists{{{f}}}{{\input{{{f}}}\clearpage}}{{\noindent (missing: \texttt{{{f.replace('_', chr(92) + '_')}}})\par}}"
                          for f in items)
     paper_tables = out_root / "paper"
@@ -629,7 +599,7 @@ def write_preview(out_root: Path, include_optimized: bool = True, label: str = "
         paper_tables = ps.REPO / "tables" / "paper"
     paper_prefix = os.path.relpath(paper_tables, out_root).replace(os.sep, "/") + "/"
     p = out_root / "preview.tex"
-    text = PREVIEW % (label.replace("_", "\\_"), block("", ["table_optimized_vs_paper.tex"] if include_optimized else []),
+    text = PREVIEW % (label.replace("_", "\\_"), block(""),
                       block(paper_prefix))
     if not any((out_root / f"{n}.tex").exists() for n in names):
         # e.g. --source paper on a fresh clone: no reproduced tables, so no section of '(missing: ...)' lines
@@ -684,37 +654,29 @@ def main(argv=None) -> int:
         "table3_q68_plans": (render_table3, data["table3"]),
     }
     for name, (fn, d) in renders.items():
-        for vs in (False, True):
-            p = out_dir / f"{name}{'_vs_paper' if vs else ''}.tex"
-            p.write_text(fn(d, args.source, vs))
-            print(f"wrote {ps.rel(p)}")
+        p = out_dir / f"{name}.tex"
+        p.write_text(fn(d, args.source))
+        print(f"wrote {ps.rel(p)}")
     for r in res.records:
         print(ps.fmt_record(r))
     # plain-text echo of Table 1/2 for the log
     t1 = data["table1"]
-    print("Table 1 (ms)  [this run (paper)]")
+    print("Table 1 (ms)")
     for est in T1_ROWS:
-        print(f"  {ps.LABELS[est]:<12s} " + "  ".join(f"{b}: {t1_cell(t1['cells'][est][b], False)} ({t1_paper_cell(t1['paper'][est][b])})"
-                                                      for b in BENCHES))
+        print(f"  {ps.LABELS[est]:<12s} " + "  ".join(f"{b}: {t1_cell(t1['cells'][est][b], False)}" for b in BENCHES))
     t2 = data["table2"]
-    print("Table 2 (s / MB)  [this run (paper)]")
+    print("Table 2 (s / MB)")
     for est in T2_ROWS:
         cells = []
         for b in ("joblight", "stats", "sm"):
             t, s = t2["cells"][est][b]
-            pv = t2["paper"][est][b]
-            cells.append(f"{b}: {t.text()}/{s.text()} ({'/'.join(fmt_num(x, None) for x in pv) if pv else '-'})")
+            cells.append(f"{b}: {t.text()}/{s.text()}")
         print(f"  {ps.LABELS[est]:<12s} " + "  ".join(cells))
     label = ps.rel(res.repro_dir) if args.source == "reproduced" else "results/reproduced"
     pv = write_preview(out_root, label=label)
     print(f"wrote {ps.rel(pv)}")
     if not args.no_compile:
         ok, msg = compile_preview(out_root)
-        if ok is False and (out_root / "table_optimized_vs_paper.tex").exists():
-            # table_optimized_vs_paper.tex (make_table_optimized.py) may need other packages: keep the preview compilable
-            print("pdflatex failed with table_optimized_vs_paper.tex included; retrying without it:\n" + msg)
-            write_preview(out_root, include_optimized=False, label=label)
-            ok, msg = compile_preview(out_root)
         print({True: "pdflatex OK: ", None: "pdflatex skipped: ", False: "pdflatex FAILED:\n"}[ok] + msg)
         if ok is False:
             return 1

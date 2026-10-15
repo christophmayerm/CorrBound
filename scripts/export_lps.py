@@ -20,7 +20,8 @@ Variants (statistics as in the paper):
   corrbound_d  + tensor GIPs from dict_vectors_k_way_join_<B>_<R>.pkl (R: stats 15000, joblight 250000)
                + two-way SVD pickle + join corr norms (JOBlight has no corr-norm rows)
   corrbound_e  same with R = 9000000 (exact degree vectors)
-               (-d/-e: the GIPs use CompressedTensor's default tensor variant 'all', recorded in export_report.json)
+               (-d/-e: --tensor-variant all (default; the estimates of Fig 1) or most_selective (the paper's Table 1
+               timing runs, exported to <variant>_R<R>_most_selective); recorded in export_report.json)
   corrbound_s  + 2-way and 3-way sketch inner products from output/sketches/ (5x4096 JOBlight, 5x512 STATS,
                built by scripts/run_sketches.py; the seed is recorded in <B>_sketch_meta.json), no join corr
                norms (as in the paper's sketch runs). Its LPs differ from CorrBound-d's: no corr-norm rows and
@@ -33,7 +34,7 @@ Parity checks (written to export_report.json, failing checks make the exit statu
     equal within 1e-9, or within 1e-6 when the two solvers stop at points that are feasible only up to
     their ~1e-7 feasibility tolerances ('glop_tolerance': GLOP's own solution violates an exported row);
   * the full-query LP optimum equals that of the subquery covering all relations;
-  * (informational) the Python full-query estimates vs the shipped paper CSV(s).
+  * (informational, corrbound_s) the Python full-query estimates vs the reproduced accuracy CSV.
 
 Re-runnable: an existing complete export with the same settings is skipped (use --force).
 Run from the repo root:  .venv/bin/python scripts/export_lps.py --benchmark stats --variant corrbound_d
@@ -58,26 +59,21 @@ DEFAULT_R = {
     "corrbound_e": {"joblight": "9000000", "stats": "9000000"},
 }
 SKETCH_COLS = {"joblight": 4096, "stats": 512}   # CorrBound-s sketch width of Fig 1 / Table 1 (5 rows)
-PAPER_CSV = {  # informational comparison of the full-query estimates (results/paper, see manifest)
-    "lpbound": ["lpbound_{B}.csv"],
-    "corrbound_d": ["corrbound_d_{B}_R{R}.csv", "fig4/corrbound_d_{B}_R{R}.csv"],
-    "corrbound_e": ["corrbound_e_{B}.csv", "fig4/corrbound_d_{B}_R{R}.csv"],
-    "corrbound_s": [],  # randomized sketches (seed-dependent estimates): compared with the reproduced accuracy CSV instead
-}
 TOL_LOG2 = 1e-9     # "exact": |delta log2| <= 1e-9 * max(1, |log2|)
 SOLVER_TOL = 1e-6   # scipy/HiGHS vs GLOP differences up to this are LP-solver feasibility tolerance
 EXPORT_FORMAT_VERSION = 1
 
 
-def variant_dir_name(variant: str, R: str | None, quick: bool = False) -> str:
+def variant_dir_name(variant: str, R: str | None, quick: bool = False, tensor_variant: str = "all") -> str:
     """output/lp_json/<B>/<this>/ ; --quick exports go to a separate *_quick dir (never clobber a full export).
-    For corrbound_s, R is the sketch tag 'r5_c<cols>'."""
+    For corrbound_s, R is the sketch tag 'r5_c<cols>'. A -d/-e export of a tensor variant other than 'all' gets the
+    suffix _<tensor_variant>."""
     if variant == "lpbound":
         name = variant
     elif variant == "corrbound_s":
         name = f"{variant}_{R}"
     else:
-        name = f"{variant}_R{R}"
+        name = f"{variant}_R{R}" + ("" if tensor_variant == "all" else f"_{tensor_variant}")
     return name + ("_quick" if quick else "")
 
 
@@ -111,6 +107,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--variant", required=True, choices=["lpbound", "corrbound_d", "corrbound_e", "corrbound_s"])
     ap.add_argument("--R", default=None, help="tensor rank of the k-way pickle (corrbound_d default: stats 15000, "
                     "joblight 250000; corrbound_e is always 9000000; ignored for corrbound_s)")
+    ap.add_argument("--tensor-variant", choices=["all", "most_selective"], default="all",
+                    help="-d/-e: tensor variant of the GIPs (default all, the estimates of Fig 1; most_selective: the "
+                         "LPs of the paper's Table 1 timing runs, exported to <variant>_R<R>_most_selective)")
     ap.add_argument("--out-root", default="output/lp_json", help="root of the LP JSON tree (default output/lp_json)")
     ap.add_argument("--queries", default=None, help="subset of query ids, e.g. '1-5,9' (default: all)")
     ap.add_argument("--quick", action="store_true", help="only the first 3 queries (smoke test, < 1 min)")
@@ -132,6 +131,7 @@ def _set_env_and_reexec(args) -> None:
     therefore the exported files deterministic. Re-exec once so the settings apply before numpy loads."""
     os.environ["CORRBOUND_MODE"] = {"lpbound": "lpbound", "corrbound_s": "sketches"}.get(args.variant, "tensor")
     os.environ["BENCHMARK"] = args.benchmark
+    os.environ["CORRBOUND_TENSOR_VARIANT"] = args.tensor_variant
     for v in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ[v] = "1"
     if os.environ.get("PYTHONHASHSEED") != "0":
@@ -201,7 +201,8 @@ def main(argv=None) -> int:
     sketch = variant == "corrbound_s"
     corr = variant in ("corrbound_d", "corrbound_e")   # tensor GIPs + join corr norms
     quick = args.quick and not args.queries
-    out = (REPO / args.out_root / B / variant_dir_name(variant, R, quick)).resolve()
+    tv = args.tensor_variant if corr else "all"
+    out = (REPO / args.out_root / B / variant_dir_name(variant, R, quick, tv)).resolve()
     sub_dir, full_dir = out / B, out / f"{B}_full"
     report_path = out / "export_report.json"
 
@@ -217,7 +218,7 @@ def main(argv=None) -> int:
     settings = {"benchmark": B, "variant": variant, "R": R, "corr_norms": corr, "queries": qids,
                 "full": not args.no_full, "format_version": EXPORT_FORMAT_VERSION,
                 "tensor_dir": os.path.relpath(tensor_dir, REPO) if corr else None}
-    if corr:  # the GIPs follow CompressedTensor's default tensor variant ('all'); an export of another variant is redone
+    if corr:  # the GIPs follow --tensor-variant (via CORRBOUND_TENSOR_VARIANT); an export of another variant is redone
         from corrbound.tensor.tensor import get_tensor_variant
 
         settings["tensor_variant"] = get_tensor_variant()
@@ -306,7 +307,7 @@ def main(argv=None) -> int:
     cb = CorrBound(config)
     cb.db_manager.duckdb_file = str(db_file)
     t_load = time.perf_counter() - t0
-    print(f"[export_lps] {B}/{variant_dir_name(variant, R, quick)}: {len(qids)} queries, "
+    print(f"[export_lps] {B}/{variant_dir_name(variant, R, quick, tv)}: {len(qids)} queries, "
           f"{int(subq.QueryID.isin(qids).sum())} subqueries -> {out} (load {t_load:.1f} s)", file=sys.stderr)
 
     rows, full_rows, kinds_total, xs, xs_full = [], [], {}, {}, {}
@@ -412,22 +413,18 @@ def main(argv=None) -> int:
             cover["max_abs_log2_diff"] = max(cover["max_abs_log2_diff"], d)
             cover["n_over_tol"] += int(d > TOL_LOG2 * max(1.0, abs(r.log2_objective)))
 
-    # ---- info: Python full-query estimates vs the shipped paper CSV(s) (CorrBound-s: the reproduced accuracy CSV)
-    vs_paper = []
-    ref_csvs = [REPO / "results" / "paper" / "accuracy_acyclic" / B / pat.format(B=B, R=R) for pat in PAPER_CSV[variant]]
-    if sketch:
-        ref_csvs = [(REPO / args.results_dir / "accuracy_acyclic" / B / f"corrbound_s_{B}_{R}.csv").resolve()]
-    for paper_csv in ref_csvs:
-        if not (len(dff) and paper_csv.exists()):
-            continue
-        pp = pd.read_csv(paper_csv)
+    # ---- info (CorrBound-s): Python full-query estimates vs the reproduced accuracy CSV of the same sketches
+    vs_acc = []
+    acc_csv = (REPO / args.results_dir / "accuracy_acyclic" / B / f"corrbound_s_{B}_{R}.csv").resolve()
+    if sketch and len(dff) and acc_csv.exists():
+        pp = pd.read_csv(acc_csv)
         col = [c for c in pp.columns if c.endswith("_Estimate")][0]
         m = dff.merge(pp[["QueryID", col]], on="QueryID")
         dl = [abs(_log2(a) - _log2(b)) for a, b in zip(m.estimate, m[col])]
-        vs_paper.append({"paper_csv": os.path.relpath(paper_csv, REPO), "n": len(m),
-                         "n_within_1e-9_log2": int(sum(d <= 1e-9 for d in dl)),
-                         "n_within_1e-6_log2": int(sum(d <= 1e-6 for d in dl)),
-                         "max_abs_log2_diff": max(dl) if dl else None})
+        vs_acc.append({"accuracy_csv": os.path.relpath(acc_csv, REPO), "n": len(m),
+                       "n_within_1e-9_log2": int(sum(d <= 1e-9 for d in dl)),
+                       "n_within_1e-6_log2": int(sum(d <= 1e-6 for d in dl)),
+                       "max_abs_log2_diff": max(dl) if dl else None})
 
     n_nonopt = int(df.log2_objective.isna().sum())
     n_fail = sum(it["status"] == "fail" for part in ver.values() for it in part)
@@ -451,7 +448,7 @@ def main(argv=None) -> int:
         "verify": {"queries_checked": len(ver_q), "tol_abs_log2": TOL_LOG2,
                    "subqueries": _ver_summary(ver["sub"]), "full_queries": _ver_summary(ver["full"])},
         "full_vs_covering_subquery": cover,
-        "python_full_vs_paper_csv": vs_paper,
+        "python_full_vs_accuracy_csv": vs_acc,
         "timing_s": {"load": round(t_load, 2), "estimate_and_export": round(t_export, 2),
                      "verify": round(t_ver, 2)},
         "python_gip_ms_mean_full_queries": float(dff.gip_s.mean() * 1000) if len(dff) and (corr or sketch) else None,
@@ -472,8 +469,8 @@ def main(argv=None) -> int:
           f"{n_fail} fail incl. full); full==covering subquery max {cover['max_abs_log2_diff']:.2e}"
           f"{' (info only for sketches: table order)' if sketch else ''}; "
           f"not optimal in Python: {n_nonopt}")
-    for vp in vs_paper:
-        print(f"[export_lps] Python full-query estimates vs {vp['paper_csv']}: {vp['n_within_1e-9_log2']}/{vp['n']} "
+    for vp in vs_acc:
+        print(f"[export_lps] Python full-query estimates vs {vp['accuracy_csv']}: {vp['n_within_1e-9_log2']}/{vp['n']} "
               f"within 1e-9 log2, {vp['n_within_1e-6_log2']} within 1e-6, max {vp['max_abs_log2_diff']:.2e} (info)")
     print(f"[export_lps] report: {os.path.relpath(report_path, REPO)}  parity_ok={parity_ok}")
     return 0 if parity_ok else 1

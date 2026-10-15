@@ -12,7 +12,7 @@ cycler==0.12.1
     # via matplotlib
 cython==3.1.2
     # via corrbound (pyproject.toml)
-duckdb==1.3.2
+duckdb==0.10.1
     # via corrbound (pyproject.toml)
 fonttools==4.66.0
     # via matplotlib

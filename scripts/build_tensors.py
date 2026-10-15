@@ -38,7 +38,6 @@ Examples (from the repo root):
   .venv/bin/python scripts/build_tensors.py --benchmark joblight
   .venv/bin/python scripts/build_tensors.py --benchmark stats --quick    # only R=15000 + 2-way
   .venv/bin/python scripts/build_tensors.py --benchmark stats --R 15000 9000000 --repeat 2   # Table 2 timing, best of 2
-Runtimes: see docs/PRECOMPUTE.md.
 """
 import argparse
 import datetime

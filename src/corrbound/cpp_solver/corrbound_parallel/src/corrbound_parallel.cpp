@@ -445,8 +445,11 @@ int main(int argc, char* argv[]) {
     double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load).count();
     std::cout << "loaded " << n_lps << " LPs in " << std::fixed << std::setprecision(2) << load_s << " s" << std::endl;
 
-    std::ofstream out(output_file);
-    if (!out.is_open()) fail("cannot write " + output_file);
+    // rows are buffered in memory and written after the timing loops: a file write between two timed runs (slow
+    // on a network filesystem) would let the idle OpenMP workers fall asleep and add their wake-up to the next run
+    std::ofstream out_file(output_file);
+    if (!out_file.is_open()) fail("cannot write " + output_file);
+    std::ostringstream out;
     out << std::setprecision(17);
     if (exec_mode == PARALLEL) out << "query_id,run_id,total_time_ns\n";
     else if (full) out << "query_id,run_id,build_ns,solve_ns,estimate\n";
@@ -513,7 +516,8 @@ int main(int argc, char* argv[]) {
         std::sort(run_totals.begin(), run_totals.end());
         per_query_ms.push_back({q, run_totals[run_totals.size() / 2]});
     }
-    out.close();
+    out_file << out.str();
+    out_file.close();
 
     // ---- short summary on stdout
     double mean_ms = 0.0;

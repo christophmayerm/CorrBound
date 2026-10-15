@@ -13,26 +13,27 @@ conditioned degree vectors enter each generalized inner product (corrbound.tenso
   all             every predicate of a relation and the unconstrained vector are candidates; the GIP is
                   the min over all combinations (the paper's configuration, used by the whole workflow)
   most_selective  only the most selective predicate per join column
---out-subdir writes a run to <results-dir>/accuracy_acyclic/<bench>/<subdir>/ and compares it with
-<paper-dir>/accuracy_acyclic/<bench>/<subdir>/ when that exists.
+--out-subdir writes a run to <results-dir>/accuracy_acyclic/<bench>/<subdir>/.
 
 Outputs (under <results-dir>/accuracy_acyclic/<bench>/):
   corrbound_d_<bench>_R<R>.csv                 QueryID, corrbound_Estimate
   corrbound_e_<bench>.csv                      copy of R9000000
   lpbound_<bench>.csv                          QueryID, lpbound_Estimate
   gip_time_corrbound_d_<bench>_R<R>.json       {"per_query_seconds": [...], "mean_ms": x, "implementation": ...,
-                                                "n_best": N, "threads": T, "load_avg": ...}  (Table 1, Fig 4)
+                                                "python_all_variant": {...}, "native_kernel": {...}}  (Table 1, Fig 4)
   subqueries/corrbound_d_<bench>_R<R>_subqueries.csv, subqueries/lpbound_<bench>_subqueries.csv
                                                QueryID, SubqueryID, Tables, <m>_Estimate
-  compare_with_paper.json                      reproduced vs results/paper (+ optional extra references)
+  run_info.json                                per run: wall time, pickle load time, number of queries, load
+                                               averages, tensor variant, GIP means
 
-GIP timing (Table 1 "a", Fig 4 labels; --gip-impl native, the default): after the estimates of a rank, every query's
-generalized inner products are computed again by the native C kernels (corrbound.tensor.gip_timing: libcorrnative.so,
-blobs built on demand under output/native/<bench>/), warm, best of --gip-n-best calls, --gip-threads OpenMP threads;
-only the GIP computation is timed (no SQL parsing, statistics / MCV-id lookups or Python). Every native value is
-checked against the Python path's DotProdStats of the same query (JSON key parity). The JSON also keeps a single-thread
-pass and the Python path's own GIP time (first call per query, key python_paper_path). --gip-impl python reports the
-Python time instead (also used when the native library cannot be built).
+GIP timing (Table 1 "a", Fig 4 labels), the paper's method: after the estimates of a rank, every query's generalized
+inner products are computed once more by the Python implementation with the most_selective tensor variant (the
+paper's timing runs used it); per query, the sum of the timers around its GIPs (row fetch, dense conversion, products;
+no SQL parsing, statistics / predicate-id lookups or LP); the mean over the queries is the table value. The JSON also
+keeps the Python time in the variant of the estimates (python_all_variant) and, with --gip-impl native, the
+kernel-only time of the native C kernels (native_kernel: corrbound.tensor.gip_timing, libcorrnative.so, blobs built
+on demand under output/native/<bench>/, best of --gip-n-best warm calls, --gip-threads OpenMP threads, a single-thread
+pass, and the parity of every native value with the Python DotProdStats of the same query).
 
 Needs the pickles of scripts/build_tensors.py in output/tensor_objs (or --tensor-dir) and the
 statistics tables in data/duckdb/<bench>_duckdb.db (scripts/setup_data.sh / scripts/build_statistics.py).
@@ -82,10 +83,6 @@ DEFAULT_RS = {
 }
 CORRBOUND_D_R = {"joblight": "250000", "stats": "15000"}
 EXACT_R = "9000000"
-# Table 1 / Fig 4 paper values (ms), for the comparison report only
-PAPER_GIP_MS = {("joblight", "50000"): 3.2, ("joblight", "100000"): 4.57, ("joblight", "250000"): 8.48,
-                ("joblight", "500000"): 14.57, ("joblight", "750000"): 20.6, ("joblight", "1000000"): 26.2,
-                ("joblight", "9000000"): 59.13, ("stats", "15000"): 3.57, ("stats", "9000000"): 5.97}
 
 
 def load_avg():
@@ -190,38 +187,63 @@ def run_workload(config: CorrBoundConfig, items, gip_repeats: int = 1, show_prog
     return estimates, gip_first, gip_min, time.time() - t0
 
 
+PAPER_GIP_VARIANT = "most_selective"  # the tensor variant of the paper's GIP timing runs (Table 1, Fig 4)
+
+
+def paper_gip_pass(benchmark: str, items) -> tuple[list[float], dict]:
+    """The paper's GIP timing (Table 1, Fig 4): the Python implementation (CompressedTensor.fetch_tensor_estimates) with the
+    most_selective tensor variant, one call per query; per query the sum of its per-GIP timers (seconds)."""
+    from corrbound.acyclic.corrbound import CorrBound
+
+    cb = CorrBound(paper_config(benchmark, lpbound=False))
+    cb.tensor.variant = PAPER_GIP_VARIANT
+    la0 = load_avg()
+    per_q = []
+    for _q, _s, _t, sql in items:
+        jg = _join_graph(cb, sql)
+        with contextlib.redirect_stdout(io.StringIO()):
+            _stats, _e, t = cb.tensor.fetch_tensor_estimates(jg, debug_timing=False)
+        per_q.append(t)
+    return per_q, {"start": la0, "end": load_avg()}
+
+
 def gip_timing(benchmark: str, R: str, tensor_dir: Path, items, captured, args, tensor_variant: str,
                gip_first, gip_min, est_load, wall) -> dict:
-    """The gip_time_*.json content: kernel-only GIP time per query (native C kernels, best of --gip-n-best, see
-    corrbound.tensor.gip_timing), the native-vs-Python parity of the values, and the Python path's own GIP time."""
+    """The gip_time_*.json content. Top level: the paper's method (paper_gip_pass), used by Table 1 and Fig 4.
+    python_all_variant: the Python path's GIP time in the estimation run (tensor variant of the estimates).
+    native_kernel: the kernel-only time of the native C kernels (best of --gip-n-best) and their parity with the
+    Python values (optimized path, docs/OPTIMIZED_PIPELINE.md; only with --gip-impl native)."""
     from corrbound.tensor.gip_timing import (IMPLEMENTATION, TIMED_SCOPE, NativeGIPTimer, compare_dot_stats, load_avg as la,
                                              merge_parity)
 
     def stats(xs):
         return {"per_query_seconds": xs, "mean_ms": 1000 * float(np.mean(xs)), "median_ms": 1000 * float(np.median(xs))}
 
+    paper_q, paper_load = paper_gip_pass(benchmark, items)
     out = {"benchmark": benchmark, "R": int(R), "tensor_variant": tensor_variant,
            "n_queries": len(items), "estimation_wall_s": round(wall, 3)}
-    python = {**{k + "_first_call": v for k, v in stats(gip_first).items()},
-              "per_query_seconds_min_of_repeats": gip_min, "repeats": args.gip_repeats,
-              "mean_ms_min_of_repeats": 1000 * float(np.mean(gip_min)), "load_avg": est_load,
-              "note": "CompressedTensor.fetch_tensor_estimates (Python/NumPy), its dot_product_estimation_time; "
-                      "first call per query, during the estimation run"}
-    reason = None
+    out.update(stats(paper_q))
+    out.update({"implementation": f"Python implementation (CompressedTensor.fetch_tensor_estimates), tensor variant "
+                                  f"{PAPER_GIP_VARIANT}, one call per query (the paper's method)",
+                "timed_scope": "per query, the sum of the timers around every generalized inner product of the query: "
+                               "degree-vector row fetch and conversion to dense, products and sums (k-way), SVD dots "
+                               "(2-way); excludes SQL parsing, statistics and predicate-id lookups and the LP",
+                "tensor_variant_timed": PAPER_GIP_VARIANT, "n_best": 1, "threads": 1, "load_avg": paper_load})
+    out["python_all_variant"] = {**{k + "_first_call": v for k, v in stats(gip_first).items()},
+                                 "per_query_seconds_min_of_repeats": gip_min, "repeats": args.gip_repeats,
+                                 "mean_ms_min_of_repeats": 1000 * float(np.mean(gip_min)), "load_avg": est_load,
+                                 "note": f"the same Python timers with tensor variant {tensor_variant} (the variant of "
+                                         "the estimates); first call per query, during the estimation run"}
     if args.gip_impl == "python":
-        reason = "--gip-impl python"
-    if reason is None:
-        try:
-            timer = NativeGIPTimer(benchmark, R, tensor_dir, threads=args.gip_threads, n_best=args.gip_n_best,
-                                   variant=tensor_variant, log=lambda m: print(f"[{benchmark}] {m}", flush=True))
-        except Exception as e:  # noqa: BLE001  (no compiler / blob export failed: report the Python time instead)
-            reason = f"native kernels unavailable: {type(e).__name__}: {e}"
-            print(f"[{benchmark}] WARNING: {reason}; the GIP time is the Python path's", flush=True)
-    if reason is not None:
-        out.update(stats(gip_first))
-        out.update({"implementation": "Python implementation (CompressedTensor.fetch_tensor_estimates), first call per query",
-                    "n_best": 1, "threads": 1, "load_avg": est_load, "native_not_used": reason, "python_paper_path": python})
         return out
+    try:
+        timer = NativeGIPTimer(benchmark, R, tensor_dir, threads=args.gip_threads, n_best=args.gip_n_best,
+                               variant=tensor_variant, log=lambda m: print(f"[{benchmark}] {m}", flush=True))
+    except Exception as e:  # noqa: BLE001  (no compiler / blob export failed)
+        print(f"[{benchmark}] WARNING: native kernels unavailable ({type(e).__name__}: {e}); no native GIP time", flush=True)
+        out["native_kernel"] = {"not_used": f"{type(e).__name__}: {e}"}
+        return out
+    nat = {}
     try:
         parity = merge_parity([compare_dot_stats(timer.dot_stats(sql, jg), py)
                                for (_q, _s, _t, sql), (jg, py) in zip(items, captured) if jg is not None])
@@ -230,27 +252,25 @@ def gip_timing(benchmark: str, R: str, tensor_dir: Path, items, captured, args, 
         la0 = la()
         per_q = [timer.time_query(sql) for (_q, _s, _t, sql) in items]
         la1 = la()
-        out.update(stats(per_q))
-        out.update({"implementation": IMPLEMENTATION, "timed_scope": TIMED_SCOPE, "n_best": timer.n_best,
-                    "warmup": timer.warmup, "threads": timer.threads, "nproc": os.cpu_count(),
+        nat.update(stats(per_q))
+        nat.update({"implementation": IMPLEMENTATION, "timed_scope": TIMED_SCOPE, "tensor_variant": tensor_variant,
+                    "n_best": timer.n_best, "warmup": timer.warmup, "threads": timer.threads, "nproc": os.cpu_count(),
                     "load_avg": {"start": la0, "end": la1}})
         if args.gip_single_thread and timer.threads > 1:
             th = timer.threads
             timer.set_threads(1)
             single = [timer.time_query(sql) for (_q, _s, _t, sql) in items]
             timer.set_threads(th)
-            out["single_thread"] = {k: v for k, v in stats(single).items()}
-            out["single_thread"]["load_avg_end"] = la()
-        out["parity"] = parity
-        out["blobs"] = {k: os.path.relpath(v["blob"], project_root) for k, v in timer.provenance.items()
+            nat["single_thread"] = {k: v for k, v in stats(single).items()}
+            nat["single_thread"]["load_avg_end"] = la()
+        nat["parity"] = parity
+        nat["blobs"] = {k: os.path.relpath(v["blob"], project_root) for k, v in timer.provenance.items()
                         if isinstance(v, dict)}
     finally:
         timer.close()
     if not parity["ok"]:
         print(f"[{benchmark}] WARNING: native GIP values differ from the Python path: {parity}", flush=True)
-    out["python_paper_path"] = python
-    out["note"] = ("per_query_seconds = kernel-only GIP time per query (best of n_best warm calls of the native C "
-                   "kernels, OpenMP threads = threads); python_paper_path = the Python implementation's time")
+    out["native_kernel"] = nat
     return out
 
 
@@ -264,40 +284,13 @@ def write_estimates(path: Path, items, estimates, col: str, subqueries: bool):
     df.to_csv(path, index=False)
 
 
-# ----------------------------------------------------------------------------------------------
-# comparison with the shipped paper results
-# ----------------------------------------------------------------------------------------------
-def compare_csv(repro: Path, ref: Path, subqueries: bool) -> dict:
-    a, b = pd.read_csv(repro), pd.read_csv(ref)
-    keys = ["QueryID", "SubqueryID"] if subqueries else ["QueryID"]
-    if subqueries and "SubqueryID" not in b.columns:  # paper-era format: QueryID = "<q>_<s>"
-        qs = b["QueryID"].astype(str).str.split("_", expand=True)
-        b["QueryID"], b["SubqueryID"] = qs[0].astype(int), qs[1].astype(int)
-    ea = [c for c in a.columns if c.endswith("_Estimate")][0]
-    eb = [c for c in b.columns if c.endswith("_Estimate")][0]
-    m = a[keys + [ea]].merge(b[keys + [eb]], on=keys, suffixes=("_repro", "_paper"))
-    x = np.maximum(m[ea + "_repro" if ea == eb else ea].astype(float), 1.0)
-    y = np.maximum(m[eb + "_paper" if ea == eb else eb].astype(float), 1.0)
-    d = np.abs(np.log2(x) - np.log2(y))
-    rel = np.abs(x / y - 1.0)
-    order = np.argsort(-d.values)[:5]
-    worst = [{"key": "_".join(str(int(m.iloc[i][k])) for k in keys), "repro": float(x.iloc[i]), "paper": float(y.iloc[i]),
-              "abs_log2_diff": round(float(d.iloc[i]), 6)} for i in order if d.iloc[i] > 0]
-    return {"reference": str(ref.relative_to(project_root)) if ref.is_relative_to(project_root) else str(ref),
-            "n_compared": int(len(m)), "n_repro": int(len(a)), "n_reference": int(len(b)),
-            "max_abs_log2_diff": float(d.max()) if len(d) else None,
-            "n_rel_diff_gt_1pct": int((rel > 0.01).sum()), "n_rel_diff_gt_1e-6": int((rel > 1e-6).sum()),
-            "n_repro_below_reference_gt_1pct": int((x < y * 0.99).sum()), "worst": worst}
-
-
-def update_compare(bench_dir: Path, key: str, entry: dict):
-    p = bench_dir / "compare_with_paper.json"
+def update_run_info(bench_dir: Path, key: str, entry: dict):
+    p = bench_dir / "run_info.json"
     try:
         d = json.loads(p.read_text())
     except Exception:
         d = {}
-    d.setdefault("note", "estimates compared after max(1, .); rel diff = |repro/paper - 1|; "
-                         "timings measured on a shared, loaded machine (see load_avg)")
+    d.setdefault("note", "timings measured on a shared, loaded machine (see load_avg)")
     d[key] = entry
     p.write_text(json.dumps(d, indent=2) + "\n")
 
@@ -311,24 +304,20 @@ def main():
     ap.add_argument("--subqueries", action="store_true", help="estimate <bench>_subqueries.csv instead of the full queries")
     ap.add_argument("--quick", action="store_true", help="only the first 5 queries (for --subqueries: of the first 5 queries)")
     ap.add_argument("--results-dir", default="results/reproduced")
-    ap.add_argument("--paper-dir", default="results/paper", help="shipped paper results for compare_with_paper.json")
     ap.add_argument("--tensor-dir", default=str(CorrBoundPaths.OUTPUT_DIR / "tensor_objs"))
     ap.add_argument("--gip-repeats", type=int, default=1,
                     help="Python path: GIP-only re-runs per query (informational python_paper_path entry of the GIP JSON: "
                          "first call and min over repeats; default 1)")
-    ap.add_argument("--gip-impl", choices=["native", "python"], default="native",
-                    help="implementation timed for gip_time_*.json (default native: C kernels, kernel-only; python: the "
-                         "Python path's first-call time)")
+    ap.add_argument("--gip-impl", choices=["native", "python"], default="python",
+                    help="native: also time the native C kernels (native_kernel entry of gip_time_*.json); "
+                         "the table value is the paper's Python method either way")
     ap.add_argument("--gip-threads", type=int, default=8, help="OpenMP threads of the native GIP kernels (default 8)")
     ap.add_argument("--gip-n-best", type=int, default=10, help="native GIP timing: best of N warm calls per query (default 10)")
     ap.add_argument("--no-gip-single-thread", dest="gip_single_thread", action="store_false",
                     help="skip the additional single-thread native timing pass")
-    ap.add_argument("--compare-extra", nargs="*", default=[], metavar="NAME=CSV",
-                    help="extra reference CSVs for compare_with_paper.json")
     ap.add_argument("--tensor-variant", choices=["all", "most_selective"], default=None,
                     help="predicate selection of the tensor GIPs (default: env CORRBOUND_TENSOR_VARIANT, else 'all')")
     ap.add_argument("--out-subdir", default="", help="write to <results-dir>/accuracy_acyclic/<bench>/<subdir>/")
-    ap.add_argument("--no-compare", action="store_true")
     ap.add_argument("--verbose", action="store_true", help="keep the library's prints")
     args = ap.parse_args()
     if args.tensor_variant:
@@ -337,16 +326,11 @@ def main():
     tensor_variant = get_tensor_variant()
 
     results_root = Path(args.results_dir).resolve() / "accuracy_acyclic"
-    paper_root = Path(args.paper_dir).resolve() / "accuracy_acyclic"
     tensor_dir = Path(args.tensor_dir).resolve()
-    extra = dict(e.split("=", 1) for e in args.compare_extra)
 
     for benchmark in args.benchmark:
         os.environ["BENCHMARK"] = benchmark
         bench_dir = results_root / benchmark / args.out_subdir if args.out_subdir else results_root / benchmark
-        ref_dir = paper_root / benchmark
-        if args.out_subdir and (paper_root / benchmark / args.out_subdir).is_dir():
-            ref_dir = paper_root / benchmark / args.out_subdir
         runs = []
         if args.R or not args.lpbound:
             alias = {"d": CORRBOUND_D_R[benchmark], "e": EXACT_R, "all": None}
@@ -393,37 +377,21 @@ def main():
                                  gip_first, gip_min, {"start": la0, "end": la1}, wall)
                 (bench_dir / f"gip_time_corrbound_d_{benchmark}_R{R}.json").write_text(json.dumps(gip, indent=1) + "\n")
                 run_info.update(gip_mean_ms=round(gip["mean_ms"], 4), gip_implementation=gip["implementation"],
-                                gip_threads=gip["threads"], gip_n_best=gip["n_best"],
-                                gip_python_mean_ms_first_call=round(1000 * float(np.mean(gip_first)), 4))
-                if "parity" in gip:
-                    run_info["gip_native_vs_python_ok"] = gip["parity"]["ok"]
+                                gip_python_all_variant_mean_ms=round(1000 * float(np.mean(gip_first)), 4))
+                if "mean_ms" in gip.get("native_kernel", {}):
+                    run_info["gip_native_kernel_mean_ms"] = round(gip["native_kernel"]["mean_ms"], 4)
+                    run_info["gip_native_vs_python_ok"] = gip["native_kernel"]["parity"]["ok"]
                 if R == EXACT_R:
                     shutil.copyfile(out, bench_dir / f"corrbound_e_{benchmark}.csv")
 
-            if args.no_compare:
-                continue
-            entry = {"run": run_info}
-            ref = ref_dir / f"{sub}{name}.csv"
-            if ref.exists():
-                entry["vs_paper"] = compare_csv(out, ref, args.subqueries)
-            if not lp and not args.subqueries:
-                pg = paper_root / benchmark / f"gip_time_{name}.json"
-                if pg.exists():
-                    entry["gip_paper_file_mean_ms"] = json.loads(pg.read_text()).get("mean_ms")
-                if (benchmark, R) in PAPER_GIP_MS:
-                    entry["gip_paper_reported_ms"] = PAPER_GIP_MS[(benchmark, R)]
-            for ename, epath in extra.items():
-                if Path(epath).exists() and (ename.startswith(name + ":") or ":" not in ename):
-                    entry[f"vs_{ename.split(':', 1)[-1]}"] = compare_csv(out, Path(epath), args.subqueries)
             if args.quick:
-                entry["note"] = "--quick run (first 5 queries)"
-            update_compare(bench_dir, name, entry)
-            vp = entry.get("vs_paper", {})
-            print(f"[{benchmark}] {name}: vs paper max|log2 diff| {vp.get('max_abs_log2_diff')}, "
-                  f">1%: {vp.get('n_rel_diff_gt_1pct')}/{vp.get('n_compared')}"
-                  + (f", GIP mean {run_info['gip_mean_ms']} ms ({run_info['gip_implementation'].split(',')[0]}, "
-                     f"{run_info['gip_threads']} threads, best of {run_info['gip_n_best']}; Python path, first call: "
-                     f"{run_info['gip_python_mean_ms_first_call']} ms)" if 'gip_mean_ms' in run_info else ""), flush=True)
+                run_info["note"] = "--quick run (first 5 queries)"
+            update_run_info(bench_dir, name, run_info)
+            if "gip_mean_ms" in run_info:
+                print(f"[{benchmark}] {name}: {len(items)} queries, GIP mean {run_info['gip_mean_ms']} ms (paper's method: "
+                      f"Python, {PAPER_GIP_VARIANT}; tensor variant {tensor_variant}: "
+                      f"{run_info['gip_python_all_variant_mean_ms']} ms; native kernel: "
+                      f"{run_info.get('gip_native_kernel_mean_ms')} ms)", flush=True)
 
 
 if __name__ == "__main__":

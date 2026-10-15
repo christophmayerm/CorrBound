@@ -14,14 +14,13 @@ Two modes:
         precompute/<bench>/sketch_sizes_r<rows>_c<cols>.json   key sketch_size (MB = 2^20 bytes) = Table 2 space
         accuracy_acyclic/<bench>/corrbound_s_<bench>_r<rows>_c<cols>.csv        QueryID, corrbound_Estimate
         accuracy_acyclic/<bench>/gip_time_corrbound_s_<bench>_r<rows>_c<cols>.json
-            {"per_query_seconds": [...], "mean_ms": ..., "implementation", "n_best", "threads", "load_avg"}:
-            kernel-only time of the sketch inner products of all 2-/3-way joins of a query (Table 1 "a" part):
-            the sketch matrices each join uses are looked up first (untimed, the same lookups as
-            corrbound.sketches.two_way_joins / three_way_joins); the timed call is the arithmetic of all joins of the
-            query in one batch (elementwise products in int32, per-row sums in int64, median over the rows of the
-            hash families, as the torch code), NumPy, single thread, best of --kernel-n-best warm calls. Every
-            kernel result is checked to equal the torch estimate. The Python/torch time of the estimate calls
-            (time.time() around each join, best of --repeats) is kept as python_torch_path.
+            {"per_query_seconds": [...], "mean_ms": ..., "implementation", "n_best", "threads", "load_avg", ...}:
+            Table 1 "a" part, the paper's method: per query, the sum of the time.time() timers around the sketch
+            inner products of all its 2-/3-way joins (matrix lookup + torch arithmetic), one call per query (the
+            first estimate of the query). Also kept: the best of --repeats calls (python_torch_best_of_repeats) and
+            the kernel-only time of a NumPy batch kernel (numpy_kernel: the matrices looked up first, untimed; the
+            arithmetic of all joins in one call, single thread, best of --kernel-n-best warm calls; every result
+            checked to equal the torch estimate).
       Paper settings: 5 x 4096 (JOBlight), 5 x 512 (STATS). Needs torch + kwisehash
       (scripts/setup_sketches.sh). The sketches are randomized (hash seeds from torch's RNG), so per-query
       estimates depend on the seed; --seed fixes the seed of a run.
@@ -72,8 +71,6 @@ def _set_env(benchmark: str, mode: str, threads: int | None) -> None:
     os.environ["CORRBOUND_MODE"] = "sketches" if mode == "sketch" else "uci_sketch"
     os.environ["BENCHMARK"] = benchmark
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
-    # idle OpenMP threads (torch, kwisehash) must not spin on a shared machine
-    os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
     if threads:
         os.environ["OMP_NUM_THREADS"] = str(threads)
         os.environ["MKL_NUM_THREADS"] = str(threads)
@@ -123,7 +120,7 @@ def _check_sketch_deps() -> None:
     except ImportError as e:
         sys.exit(
             f"[accuracy_acyclic] CorrBound-s needs torch and kwisehash ({e}).\n"
-            "  Install them with: scripts/setup_sketches.sh   (see docs/SKETCHES.md)"
+            "  Install them with: scripts/setup_sketches.sh   (see README.md)"
         )
 
 
@@ -385,32 +382,39 @@ def run_sketch_experiment(args) -> None:
     _write_json(
         acc_dir / f"gip_time_corrbound_s_{bench}_{tag}.json",
         {
-            "per_query_seconds": kernel_s,
-            "mean_ms": _mean(kernel_ms),
-            "median_ms": _median(kernel_ms),
+            "per_query_seconds": [m / 1000 for m in gip_first_ms],
+            "mean_ms": _mean(gip_first_ms),
+            "median_ms": _median(gip_first_ms),
             "query_ids": qids,
-            "implementation": "NumPy batch kernel (benchmarks/experiments/accuracy_acyclic.py _sketch_kernel), single thread",
-            "timed_scope": "per query: the elementwise products, per-row sums and medians of the sketch matrices of all "
-            "its 2-way and 3-way joins in one call; excludes the lookup of the matrices by predicate, parsing, "
-            "statistics fetching and the LP",
-            "n_best": args.kernel_n_best,
-            "warmup": 1,
-            "threads": 1,
-            "load_avg": {"start": load_kernel_before, "end": load_kernel_after},
-            "parity": {"n_joins_checked": n_checked, "n_differ_from_torch": len(mismatches), "ok": not mismatches,
-                       "examples": mismatches[:5]},
-            "python_torch_path": {
+            "implementation": "Python/torch implementation (corrbound.sketches two_way_joins / three_way_joins), "
+            "one call per query (the paper's method)",
+            "timed_scope": "per query: sum over its 2-way and 3-way joins of the time.time() timers around each "
+            "sketch inner product (lookup of the sketch matrices by predicate + torch arithmetic + median); "
+            "excludes parsing, statistics fetching and the LP",
+            "n_best": 1,
+            "threads": torch.get_num_threads(),
+            "load_avg": {"start": load_before, "end": load_kernel_before},
+            "python_torch_best_of_repeats": {
                 "per_query_seconds": [m / 1000 for m in gip_ms],
                 "mean_ms": _mean(gip_ms),
                 "median_ms": _median(gip_ms),
-                "timing": f"per query: sum over its 2-way and 3-way joins of the sketch inner-product time "
-                f"(time.time() around each estimate, as in the paper code: matrix lookup + torch arithmetic), best of "
-                f"{args.repeats} runs",
                 "repeats": args.repeats,
-                "mean_ms_first_run": _mean(gip_first_ms),
-                "per_query_seconds_first_run": [m / 1000 for m in gip_first_ms],
-                "torch_threads": torch.get_num_threads(),
-                "loadavg_before": load_before,
+            },
+            "numpy_kernel": {
+                "per_query_seconds": kernel_s,
+                "mean_ms": _mean(kernel_ms),
+                "median_ms": _median(kernel_ms),
+                "implementation": "NumPy batch kernel (benchmarks/experiments/accuracy_acyclic.py _sketch_kernel), "
+                "single thread",
+                "timed_scope": "per query: the elementwise products, per-row sums and medians of the sketch matrices "
+                "of all its 2-way and 3-way joins in one call; excludes the lookup of the matrices by predicate, "
+                "parsing, statistics fetching and the LP",
+                "n_best": args.kernel_n_best,
+                "warmup": 1,
+                "threads": 1,
+                "load_avg": {"start": load_kernel_before, "end": load_kernel_after},
+                "parity": {"n_joins_checked": n_checked, "n_differ_from_torch": len(mismatches), "ok": not mismatches,
+                           "examples": mismatches[:5]},
             },
             "mean_estimate_wall_ms_incl_lp": _mean(wall_ms),
             "estimation_total_seconds": total_s,
@@ -419,8 +423,9 @@ def run_sketch_experiment(args) -> None:
             "sketch": {"rows": rows, "cols": cols, "seed": args.seed},
         },
     )
-    print(f"[accuracy_acyclic] {bench} GIP (kernel-only, best of {args.kernel_n_best}): mean {_mean(kernel_ms):.4f} ms; "
-          f"Python/torch path {_mean(gip_ms):.3f} ms; {n_checked} joins checked, {len(mismatches)} differ")
+    print(f"[accuracy_acyclic] {bench} GIP (Python/torch, one call per query): mean {_mean(gip_first_ms):.3f} ms; "
+          f"NumPy kernel (best of {args.kernel_n_best}): {_mean(kernel_ms):.4f} ms; {n_checked} joins checked, "
+          f"{len(mismatches)} differ")
 
 
 def run_prefiltered_experiment(args) -> None:
@@ -497,12 +502,12 @@ def parse_args(argv=None):
     ap.add_argument("--queries", default=None, help="comma-separated query ids (overrides --quick)")
     ap.add_argument("--seed", type=int, default=0, help="torch seed for the hash functions (default 0; -1 = no fixed seed)")
     ap.add_argument("--repeats", type=int, default=3, help="Python/torch path: best of N runs of the sketch inner products per "
-                    "query (informational python_torch_path entry; default 3)")
+                    "query (informational python_torch_best_of_repeats entry; default 3)")
     ap.add_argument("--kernel-n-best", type=int, default=10,
-                    help="GIP timing (gip_time JSON): best of N warm calls of the kernel per query (default 10)")
-    ap.add_argument("--threads", type=int, default=4,
-                    help="torch/OpenMP threads (default 4; the sketch build is dominated by DuckDB queries, more "
-                    "threads only add contention: STATS build 243 s with 24 threads vs 127-130 s with 4 or 1 threads here)")
+                    help="NumPy kernel timing (numpy_kernel entry of the gip_time JSON): best of N warm calls (default 10)")
+    ap.add_argument("--threads", type=int, default=0,
+                    help="torch/OpenMP threads (default 0: torch's default, as in the paper's runs; on a loaded shared "
+                    "host fewer threads can be faster: STATS build 243 s with 24 threads vs 127-130 s with 4 here)")
     ap.add_argument("--reuse-sketches", action="store_true",
                     help="skip the sketch build if output/sketches holds sketches with the same benchmark/rows/cols/seed")
     ap.add_argument("--verbose", action="store_true")

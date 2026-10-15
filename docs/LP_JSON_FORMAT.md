@@ -51,7 +51,7 @@ JSON has no `inf` or `nan`.
   rows, e.g. `{"Statistics_Ineq_1": {"variables": {...}, "rhs": 3.0, "lower_greater": "L", "id": 1}}`.
   This is what LpBound's `create_input_files.py` wrote. Keys and extra fields are ignored.
   Rows are then taken in the key order of nlohmann/json (sorted), which changes the
-  objective only by floating-point noise (measured: 1.4e-14 in log2).
+  objective only by floating-point noise.
 
 ## 3. LP semantics
 
@@ -81,8 +81,7 @@ estimate  = 2^objective
 * The Shannon rows in the Python LP are usually written `A·h ≤ 0`. **Negate** them for this
   file, as `src/corrbound/solver/lp_export.py` does.
 
-Reference implementation of these semantics. It was verified against the runner on 126
-sample LPs, with a maximum relative difference of 1e-15 in log2:
+Reference implementation of these semantics:
 
 ```python
 import json, numpy as np
@@ -150,8 +149,8 @@ therefore 2^12 = 4096, the same as the degree bound `|R|·maxdeg_S`.
 $ corrbound_parallel --sequential --input-dir <dir-containing-demo> --output-dir out --n-runs 3
 $ cat out/lp_demo_sequential.csv
 query_id,run_id,lattice,build_ns,solve_ns,estimate
-1,1,0,18775,173158,4096
-1,2,0,12384,139913,4096
+1,1,0,<build_ns>,<solve_ns>,4096
+1,2,0,<build_ns>,<solve_ns>,4096
 ```
 
 ## 5. Command line
@@ -174,7 +173,7 @@ corrbound_parallel [--parallel|-p | --sequential|-s (default) | --full-queries|-
   default. The old hard-coded skip list is now the `--skip` option.
 * `--n-runs N` (default 5): each query is run N times and run 0 is a warm-up that is not
   written.
-* Threads: `OMP_NUM_THREADS` (use ≤ 24 on a shared 48-thread host). Each OpenMP thread owns
+* Threads: `OMP_NUM_THREADS`. Each OpenMP thread owns
   its own `Highs` object.
 * stdout ends with a per-query median over the timed runs and the mean over queries.
 
@@ -184,14 +183,8 @@ row maps, `passModel`, and `Highs::run()`. JSON parsing happens before any timin
 of a query. This is the Table 1 LP number: take the mean over queries of the per-query
 statistic over runs.
 
-**Noise.** Measured on the shared 48-thread host with load average about 20–26, using a
-JOB-join sample (42 LPs per query) and 24 threads. Steady-state
-parallel totals are 1.1–1.2 ms per query. However, the first query's early runs are often
-5–15 ms, a cold start of OpenMP and HiGHS worker threads. Over 8 invocations with
-`--n-runs 5`, 14 of the 32 timed runs of query 1 were above 3 ms. With `--warmup-pass`, which
-solves every LP once untimed before timing, it was 3 of 32. `--warmup-pass` is off by
-default so that the default matches the original method. For Table 1, use
-`--parallel --warmup-pass --n-runs 10` and the per-query **median**.
+`--warmup-pass` solves every LP once, untimed, before timing (off by default). The Table 1 LP
+timings of `reproduce.sh` are run by `scripts/run_lp_timing.py`.
 
 ## 6. Output CSVs
 
@@ -220,19 +213,12 @@ follow-up prototype). The changes are:
 * Output is named `lp_<tag>_<mode>.csv` (was: `runtimes_<tag>_lpbound_optimized_full_lattice_<mode>.txt`).
 * Files that cannot be opened or parsed, and out-of-range ids, are reported as errors.
 
-Verification, done when porting:
-
-* `--sequential` on a JOB-join sample (3 queries, 126 LPs) matches the old binary's output
-  within its 6-digit rounding (max |Δlog2| 4.3e-5) and scipy `linprog` from §3 (1e-15 relative).
-* `--full-queries` on a JOB-join sample (20 LPs) matches the Python LP optimum (max |Δlog2| 2.5e-14).
-* Both results were obtained with HiGHS 1.7.2, and again with 1.11.0.
-
 ## 8. Legacy / unused code in `src/corrbound/cpp_solver/`
 
 A `grep` over `src/`, `benchmarks/` and `scripts/` found nothing that imports, calls or builds
 the following files. They are kept for provenance only:
 
-* `corrbound_parallel/constraints.py` parses LP-format (`.lp`) dumps (e.g. the paper's
+* `corrbound_parallel/constraints.py` parses LP-format (`.lp`) dumps (e.g.
   `results/lps_{joblight,stats}_subqueries/lp_<q>_<s>.lp`) into Shannon and statistics row
   dicts via `lbound_berge_all_constraints`. The driver that turned those into the JSON files
   (`create_input_files.py`) is in the LpBound repository. The earlier CorrBound runner read no
