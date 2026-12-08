@@ -68,6 +68,25 @@ def connect(host=None, port=None, dbname=None, user=None):
     return conn
 
 
+class ConnectionLost(RuntimeError):
+    """The server could not be reached again after a lost connection."""
+
+
+def reconnect(host=None, port=None, dbname=None, user=None, wait_s: float = 10, max_wait_s: float = 300):
+    """:func:`connect`, retried every ``wait_s`` seconds for up to ``max_wait_s`` seconds (the
+    server may be restarting or recovering after a crash). Raises :class:`ConnectionLost`."""
+    t0 = time.monotonic()
+    while True:
+        try:
+            return connect(host, port, dbname, user)
+        except psycopg2.OperationalError as e:
+            if time.monotonic() - t0 + wait_s > max_wait_s:
+                raise ConnectionLost(f"could not reconnect to PostgreSQL within {max_wait_s:.0f} s: "
+                                     f"{error_info(e)['error']}") from e
+            print(f"[pg] reconnect failed ({error_info(e)['error']}); retrying in {wait_s:.0f} s", flush=True)
+            time.sleep(wait_s)
+
+
 def load_pg_hint_plan(conn) -> None:
     """``LOAD 'pg_hint_plan'``. Harmless if it is already in session/shared_preload_libraries;
     non-superusers may not LOAD it, which is fine when it is preloaded."""
@@ -199,16 +218,29 @@ def format_hint_block(hints) -> str:
     return "/*+\n" + "\n".join(h.to_pg_hint() for h in hints) + "\n*/\n"
 
 
+def error_info(e: Exception, conn=None) -> dict:
+    """SQLSTATE, first line of the message and whether the connection is gone (server crash,
+    restart, terminated backend), for recording a failed query."""
+    diag = getattr(e, "diag", None)
+    msg = (getattr(diag, "message_primary", None) or str(e)).strip()
+    msg = (msg.splitlines() or [type(e).__name__])[0]
+    return {"sqlstate": getattr(e, "pgcode", None) or "", "error": msg,
+            "connection_lost": bool(conn is not None and conn.closed)}
+
+
 def execute_timed(conn, sql: str, hints=None):
     """Run ``hint block + sql``, fetch the result, return (seconds, status, result).
 
-    status is 'ok' or 'timeout' (statement_timeout hit; seconds = elapsed until cancel).
+    status is 'ok', 'timeout' (statement_timeout hit; seconds = elapsed until cancel) or
+    'error' (any other database error; result = :func:`error_info` dict, e.g. out of shared
+    memory or a lost connection).
     The time includes planning and execution (client wall clock), as in the paper's code.
     """
     query = format_hint_block(hints) + sql
-    cur = conn.cursor()
+    cur = None
     t0 = time.perf_counter()
     try:
+        cur = conn.cursor()
         cur.execute(query)
         res = cur.fetchall()
         dt = time.perf_counter() - t0
@@ -216,8 +248,11 @@ def execute_timed(conn, sql: str, hints=None):
     except psycopg2.errors.QueryCanceled:
         dt = time.perf_counter() - t0
         return dt, "timeout", None
+    except psycopg2.Error as e:
+        return time.perf_counter() - t0, "error", error_info(e, conn)
     finally:
-        cur.close()
+        if cur is not None and not cur.closed and not conn.closed:
+            cur.close()
 
 
 def explain(conn, sql: str, hints=None, analyze: bool = False) -> dict:
@@ -355,7 +390,9 @@ class DatabaseConnection:
     def executeQueryWithHints(self, sql, hints=(), countStar=False):
         if countStar:
             sql = make_sql_count_star(sql)
-        seconds, _status, _res = execute_timed(self.conn, sql, list(hints))
+        seconds, status, res = execute_timed(self.conn, sql, list(hints))
+        if status == "error":
+            raise RuntimeError(f"query failed: SQLSTATE {res['sqlstate']}: {res['error']}")
         return seconds
 
     def close(self):

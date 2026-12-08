@@ -562,7 +562,10 @@ def load_fig5_data(res: ps.Resolver, item: str = "fig5"):
 
 
 def fig5(res: ps.Resolver, out_dir: Path, formats: list[str]) -> list[str]:
-    df = load_fig5_data(res).dropna(subset=["truecardinality"])
+    full = load_fig5_data(res)
+    df = full.dropna()  # only queries with a runtime of all four methods (a failed query has none)
+    if len(df) < len(full):
+        print(f"fig5: queries left out (no runtime for all four methods): {sorted(set(full.index) - set(df.index))}")
     true = df["truecardinality"]
     fig, ax = plt.subplots(figsize=(5.2, 2.9))
     ratios = pd.concat([(df[m] / true).dropna() for m, _, _ in ps.FIG5_METHODS])

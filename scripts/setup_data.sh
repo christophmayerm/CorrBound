@@ -8,8 +8,11 @@
 # Environment:
 #   CORRBOUND_IMDB_DIR       existing directory with the IMDB CSVs (title.csv, cast_info.csv, ...);
 #                            data/datasets/imdb becomes a symlink to it. If unset and no CSVs are
-#                            present, the IMDB dump (1.2 GB, 3.7 GB extracted) is downloaded from IMDB_URL.
-#   IMDB_URL                 default https://event.cwi.nl/da/job/imdb.tgz
+#                            present, the IMDB dump (imdb.tgz, 1.2 GB, 3.7 GB extracted) is downloaded.
+#   IMDB_URLS                space-separated download URLs of imdb.tgz, tried in this order (default: the
+#                            CWI original, then a copy at the University of Zurich). The download is
+#                            verified with SHA-256; on a failed download or a mismatch the next URL is tried.
+#   IMDB_SHA256              expected SHA-256 of imdb.tgz (default: the checksum of the CWI file)
 #   CORRBOUND_DUCKDB_SRC_DIR optional directory with prebuilt {stats,joblight}_duckdb.db; used as a
 #                            fast path (copied, never symlinked) if they open with the installed DuckDB.
 #   CORRBOUND_UCI_SKETCH_DIR optional source of the UCISketch per-query CSVs (shipped in
@@ -21,7 +24,9 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON="${PYTHON:-$REPO_ROOT/.venv/bin/python}"
-IMDB_URL="${IMDB_URL:-https://event.cwi.nl/da/job/imdb.tgz}"
+# imdb.tgz of the Join Order Benchmark: the original at CWI, then an identical copy (University of Zurich)
+IMDB_URLS="${IMDB_URLS:-${IMDB_URL:-https://event.cwi.nl/da/job/imdb.tgz https://seafile.ifi.uzh.ch/f/adf40e809b1d413b88d8/?dl=1}}"
+IMDB_SHA256="${IMDB_SHA256:-25f9d893c54f903366e0c263f88db0d429dbc2b159d4987ebc1e203242a7e988}"
 BENCHMARKS="stats joblight"
 FORCE_DB=""
 SKIP_DB=0
@@ -73,11 +78,34 @@ if [[ " $BENCHMARKS " == *" joblight "* ]]; then
   elif [ -f "$IMDB/title.csv" ]; then
     log "imdb: CSVs present in $IMDB"
   else
-    log "imdb: downloading $IMDB_URL (1.2 GB) ..."
     mkdir -p "$IMDB"
-    curl -fL --retry 3 -o "$IMDB/imdb.tgz" "$IMDB_URL"
-    tar xzf "$IMDB/imdb.tgz" -C "$IMDB"
-    rm -f "$IMDB/imdb.tgz"
+    tgz="$IMDB/imdb.tgz"
+    tgz_ok() { [ -f "$tgz" ] && echo "$IMDB_SHA256  $tgz" | sha256sum -c --status -; }
+    if tgz_ok; then
+      log "imdb: $tgz already downloaded (SHA-256 ok)"
+    else
+      rm -f "$tgz"
+      for url in $IMDB_URLS; do
+        log "imdb: downloading $url (1.2 GB) ..."
+        if ! curl -fL --retry 3 --retry-delay 10 --connect-timeout 30 -o "$tgz" "$url"; then
+          log "imdb: download from $url failed"
+        elif ! tgz_ok; then
+          log "imdb: SHA-256 of the file from $url is $(sha256sum "$tgz" | cut -d' ' -f1), expected $IMDB_SHA256"
+        else
+          log "imdb: SHA-256 ok ($IMDB_SHA256)"
+          break
+        fi
+        rm -f "$tgz"
+      done
+      if [ ! -f "$tgz" ]; then
+        echo "[setup_data] imdb: no verified imdb.tgz from: $IMDB_URLS" >&2
+        echo "[setup_data] download it by hand (SHA-256 $IMDB_SHA256), extract it and set" \
+             "CORRBOUND_IMDB_DIR to the directory with the CSVs" >&2
+        exit 1
+      fi
+    fi
+    tar xzf "$tgz" -C "$IMDB"
+    rm -f "$tgz"
     # marker: these CSVs were downloaded by this script (reproduce.sh in Docker may then make them
     # world-readable for the postgres service; it never touches CSVs that someone else put there)
     touch "$IMDB/.downloaded_by_setup_data"

@@ -497,6 +497,7 @@ def normalize_q68(d) -> list[dict]:
             "join_order": _join(r.get("join_order"), ","),
             "join_operators": _join(r.get("join_operators", r.get("operators", r.get("join_ops"))), ", "),
             "time_s": t,
+            "error": r.get("error"),  # row of a failed execution (run_postgres_evaluation.py)
         })
     order = {"truecardinality": 0, "truecard": 0, "corrbound_d": 1, "lpbound": 2, "postgres": 3}
     out.sort(key=lambda r: (bool(r["parallel"]), order.get(r["estimator"], 9)))
@@ -538,6 +539,10 @@ def render_table3(t3: dict, source: str) -> str:
                 lines.append(r"\midrule")
             prev = r["parallel"]
             t = "--" if r["time_s"] is None else f"{r['time_s']:.3f}{mark}"
+            if r.get("error"):
+                t = "failed"
+                print(f"table3: {r['estimator']} parallel={'on' if r['parallel'] else 'off'} failed in the "
+                      f"Postgres run ({r['error']}); shown as 'failed'")
             est = r["estimator"]
             cells = [lab.get(est, est), "on" if r["parallel"] else ("off" if r["parallel"] is not None else "?"),
                      _tt(r["join_order"]), r["join_operators"], t]

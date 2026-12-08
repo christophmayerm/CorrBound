@@ -74,6 +74,13 @@ with Runtime = timeout and Status = timeout.
   `--num-runs`). It extracts the join order and the bottom-up join operators (`NL`,
   `HASH(<build side>)`, `MERGE`). A `p` prefix marks a join that runs in parallel workers on a
   divided input: a hash join that probes a Parallel Seq Scan, or a Parallel Hash Join.
+* **Failed queries**: a query that fails with a database error (e.g. out of shared memory) is
+  printed and recorded in `evaluation_failures.csv`, and the run continues; Table 3 runs as well.
+  A failed execution is not written to `*_runs.csv`, so running the same command again (or
+  `reproduce.sh --resume`) retries exactly the failed executions. After a lost connection
+  (server restart or crash) the script reconnects, retrying for up to 5 minutes. Exit code 3 means
+  that the script finished but some executions failed; `reproduce.sh` then marks the step as
+  failed and does not skip it with `--resume`.
 
 Session settings:
 `work_mem = 2GB`, `effective_cache_size = 32GB`, `max_parallel_workers = 6`,
@@ -91,6 +98,7 @@ JOBlight tables. The Docker init runs `VACUUM ANALYZE` once.
 | `*_evaluation_time_runs.csv` | QueryID, Run, Runtime, Status, Load1 (1-min load average), Timestamp |
 | `evaluation_run_info.json` | server settings and versions, estimate files and checksums, `uptime` samples, hint check, Fig. 5 bucket medians |
 | `q68_plans.json`, `q68_plans.md` | Table 3: per estimator and parallelism: join order, operators, mean/median/min time of the timed runs, EXPLAIN ANALYZE times, per-join estimated vs. actual rows, the hints, the full plan JSON |
+| `evaluation_failures.csv` | only if executions of the latest call failed: Method, QueryID, Run, Phase (`eval` or `plans parallel=off/on`), SQLSTATE, Error, Timestamp; failed Table 3 rows are also kept in `q68_plans.json` with an `error` field |
 | `subqueries/corrbound_d_joblight_R250000_subqueries.csv` | the recomputed CorrBound-d subquery estimates |
 | `*_parallel_off*` | the same, for `--parallel off` |
 
@@ -111,7 +119,7 @@ and then the reduced copy `imdblight` (`CreateJOBLightDB.sql`).
 # from the repository root; data/datasets/imdb holds the 21 IMDB CSVs (scripts/setup_data.sh)
 docker build -t corrbound-pg13 docker/postgres
 #   other pg_hint_plan tag or branch (default REL13_1_3_11): --build-arg PG_HINT_PLAN_REF=PG13
-docker run -d --name corrbound-pg13 --shm-size=8g -p 127.0.0.1:5433:5432 \
+docker run -d --name corrbound-pg13 --shm-size=64g -p 127.0.0.1:5433:5432 \
   -e POSTGRES_PASSWORD=corrbound \
   -v "$(readlink -f data/datasets/imdb)":/data/imdb:ro \
   -v "$PWD/data/sql_scripts/postgres":/opt/corrbound/sql:ro \
@@ -130,8 +138,9 @@ Notes:
   a fresh clone and download with umask 022. With umask 077, run
   `chmod -R a+rX data/sql_scripts/postgres "$(readlink -f data/datasets/imdb)"` first. The
   scripts stop with a clear message otherwise.
-* `--shm-size=8g`: parallel hash joins allocate dynamic shared memory in `/dev/shm`. Docker's
-  64 MB default makes them fail with "could not resize shared memory segment".
+* `--shm-size=64g`: parallel hash joins allocate dynamic shared memory in `/dev/shm`. Docker's
+  64 MB default makes them fail with "could not resize shared memory segment". The value is an
+  upper limit of `/dev/shm`, not a reservation: memory is only used while a query needs it.
 * Resources: about 20 GB in the data volume (`imdb` and `imdblight`, with indexes). At least
   16 GB RAM is recommended (4 GB shared buffers, 2 GB `work_mem` per hash/sort node).
   `CORRBOUND_CREATE_IMDBLIGHT=0` skips `imdblight`; then use `PGDATABASE=imdb`.
@@ -174,3 +183,7 @@ psql does not expand variables inside `\copy`.) Then run `reproduce.sh` with
 needs one). With an existing server instead: the script runs `LOAD 'pg_hint_plan'`, so non-superusers
 need pg_hint_plan in `session_preload_libraries` or `shared_preload_libraries`; `shared_buffers` and
 `max_worker_processes` from `postgresql.paper.conf` need a restart.
+
+This server does not start by itself after a reboot. Start it again (the data is kept, nothing is
+reloaded) with `PG=$HOME/pg13; "$PG/bin/pg_ctl" -D "$PG/data" -l "$PG/server.log" start`, then
+continue with `./reproduce.sh --resume` ([README](../README.md#long-and-unattended-runs)).

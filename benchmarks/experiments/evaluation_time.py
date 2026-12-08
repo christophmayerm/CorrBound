@@ -20,9 +20,19 @@ Outputs (``<results-dir>/evaluation_time/joblight/``; ``<tag>`` = ``_parallel_of
   evaluation_run_info<tag>.json            settings, server version, load averages, hint check,
                                            Fig 5 bucket summary of this run
   q68_plans.json / .md                     [Table 3] plans + times, parallelism off and on
+  evaluation_failures<tag>.csv             Method,QueryID,Run,Phase,SQLSTATE,Error,Timestamp: executions
+                                           of the latest call that failed with a database error (only
+                                           written if there are any)
 
 The evaluation is resumable: (method, query, run) triples already in the *_runs.csv files are
 skipped. Use ``--fresh`` to start over.
+
+A query that fails with a database error (e.g. out of shared memory) is recorded in
+evaluation_failures<tag>.csv and the run continues; it is not written to *_runs.csv, so the next
+call retries exactly the failed triples. A failed Table 3 row is kept in q68_plans.json with an
+'error' field. After a lost connection the script reconnects (retried for up to 5 min) and
+continues. Exit code: 0 = no failures, 3 = finished but some executions failed, 1 = could not reconnect
+(or another error).
 
 Run from the repository root:
   python -m benchmarks.experiments.evaluation_time --help
@@ -236,6 +246,29 @@ def load_hints(method, results_dir, corrbound_R, queries) -> dict[int, list]:
 # bookkeeping
 # ─────────────────────────────────────────────────────────────────────────────
 RUNS_HEADER = ["QueryID", "Run", "Runtime", "Status", "Load1", "Timestamp"]
+FAILURES_HEADER = ["Method", "QueryID", "Run", "Phase", "SQLSTATE", "Error", "Timestamp"]
+
+
+def record_failure(info: dict, phase: str, method: str, query: int, run, err: dict) -> None:
+    """Remember a failed execution (info['failures'] -> evaluation_failures<tag>.csv) and print it."""
+    info.setdefault("failures", []).append({
+        "Method": method, "QueryID": query, "Run": run, "Phase": phase, "SQLSTATE": err.get("sqlstate", ""),
+        "Error": err.get("error", ""), "Timestamp": _dt.datetime.now().isoformat(timespec="seconds")})
+    print(f"  [FAILED] {phase} Q{query} {method}" + (f" run {run}" if run != "" else "")
+          + f": SQLSTATE {err.get('sqlstate') or '-'}: {err.get('error')}"
+          + (" (connection lost)" if err.get("connection_lost") else ""), flush=True)
+
+
+def ensure_connection(conn, args, parallel: bool):
+    """After a lost connection: reconnect (retried for up to 5 min, pgu.reconnect) and re-apply
+    the session settings. Raises pgu.ConnectionLost if the server stays unreachable."""
+    if not conn.closed:
+        return conn
+    print("[pg] connection lost; reconnecting ...", flush=True)
+    conn = pgu.reconnect(args.host, args.port, args.dbname, args.user)
+    pgu.apply_session_settings(conn, **session_kwargs(args, parallel=parallel))
+    print("[pg] reconnected, session settings re-applied", flush=True)
+    return conn
 
 
 def load_sample(label: str) -> dict:
@@ -342,28 +375,39 @@ def session_kwargs(args, parallel: bool) -> dict:
                 statement_timeout_s=args.timeout)
 
 
-def check_hints(conn, args, count_sql, hints_by_method, qids) -> dict:
+def check_hints(conn, args, count_sql, hints_by_method, qids):
     """EXPLAIN (no ANALYZE, serial) and compare the top join's Plan Rows with the hinted
-    full-query estimate -> proves pg_hint_plan applied the Rows() hints."""
+    full-query estimate -> proves pg_hint_plan applied the Rows() hints.
+    Returns (report, conn); a failed EXPLAIN is listed under 'errors' in the report."""
     pgu.apply_session_settings(conn, **session_kwargs(args, parallel=False))
     report = {}
     for m, hints in hints_by_method.items():
         if m == "postgres":
             continue
-        bad, checked = [], 0
+        bad, errors, checked = [], [], 0
         for q in qids:
             full = [h for h in hints[q] if set(h.tables) == query_aliases(count_sql[q])]
             if not full:
                 continue
             want = float(full[0].rows())
-            got = pgu.top_join_rows(pgu.explain(conn, count_sql[q], hints[q], analyze=False))
+            try:
+                got = pgu.top_join_rows(pgu.explain(conn, count_sql[q], hints[q], analyze=False))
+            except pgu.psycopg2.Error as e:
+                err = pgu.error_info(e, conn)
+                errors.append({"query": q, "sqlstate": err["sqlstate"], "error": err["error"]})
+                print(f"[hint-check] {m} Q{q}: EXPLAIN failed: SQLSTATE {err['sqlstate'] or '-'}: {err['error']}")
+                conn = ensure_connection(conn, args, parallel=False)
+                continue
             checked += 1
             if got is None or abs(got - want) > max(1.0, 1e-3 * want):
                 bad.append({"query": q, "hinted": want, "plan_rows": got})
         report[m] = {"checked": checked, "not_applied": bad}
+        if errors:
+            report[m]["errors"] = errors
         status = "OK" if not bad else f"{len(bad)} NOT APPLIED, e.g. {bad[:3]}"
-        print(f"[hint-check] {m}: full-query Rows() hint applied on {checked - len(bad)}/{checked} queries -> {status}")
-    return report
+        print(f"[hint-check] {m}: full-query Rows() hint applied on {checked - len(bad)}/{checked} queries -> {status}"
+              + (f"; EXPLAIN failed on {len(errors)} queries" if errors else ""))
+    return report, conn
 
 
 def run_evaluation(conn, args, queries, count_sql, hints_by_method, eval_dir: Path, tag: str, info: dict):
@@ -383,7 +427,8 @@ def run_evaluation(conn, args, queries, count_sql, hints_by_method, eval_dir: Pa
             write_means(runs_paths[m], mean_paths[m])
         return conn
 
-    settings = pgu.apply_session_settings(conn, **session_kwargs(args, parallel=(args.parallel == "on")))
+    parallel = args.parallel == "on"
+    settings = pgu.apply_session_settings(conn, **session_kwargs(args, parallel=parallel))
     info["session_settings_eval"] = settings
     info.setdefault("load_samples", []).append(load_sample("eval start"))
 
@@ -394,7 +439,10 @@ def run_evaluation(conn, args, queries, count_sql, hints_by_method, eval_dir: Pa
               flush=True)
         t0 = time.perf_counter()
         for q in warm_q:
-            pgu.execute_timed(conn, count_sql[q], hints_by_method[warm_m][q])
+            _, status, err = pgu.execute_timed(conn, count_sql[q], hints_by_method[warm_m][q])
+            if status == "error":  # only logged: the timed runs below record their own failures
+                print(f"[eval] warm-up Q{q} failed: SQLSTATE {err['sqlstate'] or '-'}: {err['error']}", flush=True)
+                conn = ensure_connection(conn, args, parallel)
         print(f"[eval] warm-up: {len(warm_q)} queries with {warm_m} hints in {time.perf_counter() - t0:.1f} s")
 
     files = {}
@@ -413,7 +461,7 @@ def run_evaluation(conn, args, queries, count_sql, hints_by_method, eval_dir: Pa
                 continue
             if pgu.reset_cache(args.reset_cache_cmd):
                 conn = _reconnect(conn, args)
-                pgu.apply_session_settings(conn, **session_kwargs(args, parallel=(args.parallel == "on")))
+                pgu.apply_session_settings(conn, **session_kwargs(args, parallel=parallel))
             info["load_samples"].append(load_sample(f"run {r} start"))
             for qi, q in enumerate(qids):
                 # rotate the estimator order per (run, query): the first execution after switching
@@ -422,13 +470,18 @@ def run_evaluation(conn, args, queries, count_sql, hints_by_method, eval_dir: Pa
                 for m in args.methods[k:] + args.methods[:k]:
                     if (r, q, m) not in pending_set:
                         continue
-                    secs, status, _ = pgu.execute_timed(conn, count_sql[q], hints_by_method[m][q])
+                    secs, status, err = pgu.execute_timed(conn, count_sql[q], hints_by_method[m][q])
+                    n_done += 1
+                    if status == "error":
+                        # not written to *_runs.csv: the triple stays pending and is retried by the next call
+                        record_failure(info, "eval", m, q, r, err)
+                        conn = ensure_connection(conn, args, parallel)
+                        continue
                     if status == "timeout":
                         secs = float(args.timeout)
                     csv.writer(files[m]).writerow([q, r, f"{secs:.6f}", status, f"{os.getloadavg()[0]:.2f}",
                                                    _dt.datetime.now().isoformat(timespec="seconds")])
                     files[m].flush()
-                    n_done += 1
                     if args.verbose or status != "ok":
                         print(f"  run {r} Q{q:<3} {m:<16} {secs:9.3f} s {status}", flush=True)
                 for m in args.methods:
@@ -440,8 +493,8 @@ def run_evaluation(conn, args, queries, count_sql, hints_by_method, eval_dir: Pa
     finally:
         for f in files.values():
             f.close()
-    for m in args.methods:
-        write_means(runs_paths[m], mean_paths[m])
+        for m in args.methods:
+            write_means(runs_paths[m], mean_paths[m])
     return conn
 
 
@@ -450,31 +503,56 @@ def _reconnect(conn, args):
         conn.close()
     except Exception:  # noqa: BLE001
         pass
-    return pgu.connect(args.host, args.port, args.dbname, args.user)
+    return pgu.reconnect(args.host, args.port, args.dbname, args.user)
 
 
 def run_plans(conn, args, queries, count_sql, hints_by_method, eval_dir: Path, info: dict) -> None:
     """Table 3: EXPLAIN (ANALYZE, FORMAT JSON) + timed plain executions per estimator, with
-    max_parallel_workers_per_gather = 0 ('off') and = --workers-per-gather ('on')."""
+    max_parallel_workers_per_gather = 0 ('off') and = --workers-per-gather ('on').
+    A row whose EXPLAIN ANALYZE or timed run fails is kept with an 'error' field (no times, no plan)."""
     rows = []
+    try:
+        _plan_rows(conn, args, count_sql, hints_by_method, info, rows)
+    finally:  # also after a lost connection: write the rows done so far
+        write_plans(rows, args, eval_dir, info)
+
+
+def _plan_rows(conn, args, count_sql, hints_by_method, info: dict, rows: list) -> None:
     for par in args.plan_parallel:
         settings = pgu.apply_session_settings(conn, **session_kwargs(args, parallel=(par == "on")))
         info.setdefault("session_settings_plans", {})[par] = settings
         for q in args.plan_queries:
             for m in args.methods:
                 hints = hints_by_method[m][q]
+                err = None
                 try:
-                    ex = pgu.explain(conn, count_sql[q], hints, analyze=True)  # also warms the cache
-                except pgu.psycopg2.errors.QueryCanceled:  # statement_timeout: plan without ANALYZE
-                    ex = pgu.explain(conn, count_sql[q], hints, analyze=False)
-                    ex["Execution Time"] = float("nan")
-                    ex["Planning Time"] = float("nan")
+                    try:
+                        ex = pgu.explain(conn, count_sql[q], hints, analyze=True)  # also warms the cache
+                    except pgu.psycopg2.errors.QueryCanceled:  # statement_timeout: plan without ANALYZE
+                        ex = pgu.explain(conn, count_sql[q], hints, analyze=False)
+                        ex["Execution Time"] = float("nan")
+                        ex["Planning Time"] = float("nan")
+                    times, statuses = [], []
+                    for _ in range(args.plan_runs):
+                        secs, status, err = pgu.execute_timed(conn, count_sql[q], hints)
+                        if status == "error":
+                            break
+                        err = None
+                        times.append(round(secs, 6))
+                        statuses.append(status)
+                except pgu.psycopg2.Error as e:
+                    err = pgu.error_info(e, conn)
+                if err is not None:
+                    record_failure(info, f"plans parallel={par}", m, q, "", err)
+                    rows.append({"query": q, "estimator": m, "estimator_label": DISPLAY.get(m, m), "parallel": par,
+                                 "max_parallel_workers_per_gather": settings.get("max_parallel_workers_per_gather"),
+                                 "n_hints": len(hints), "sqlstate": err["sqlstate"], "error": err["error"]})
+                    print(f"[plans] Q{q} parallel={par:<3} {DISPLAY.get(m, m):<12} FAILED", flush=True)
+                    if conn.closed:
+                        conn = ensure_connection(conn, args, parallel=(par == "on"))
+                        settings = pgu.show_settings(conn)
+                    continue
                 summ = pgu.summarize_plan(ex)
-                times, statuses = [], []
-                for _ in range(args.plan_runs):
-                    secs, status, _ = pgu.execute_timed(conn, count_sql[q], hints)
-                    times.append(round(secs, 6))
-                    statuses.append(status)
                 row = {
                     "query": q, "estimator": m, "estimator_label": DISPLAY.get(m, m), "parallel": par,
                     "max_parallel_workers_per_gather": settings.get("max_parallel_workers_per_gather"),
@@ -491,6 +569,9 @@ def run_plans(conn, args, queries, count_sql, hints_by_method, eval_dir: Path, i
                 print(f"[plans] Q{q} parallel={par:<3} {DISPLAY.get(m, m):<12} {summ['join_order']:<16} "
                       f"{summ['join_operators']:<34} mean {row['time_s']:.3f} s (EXPLAIN ANALYZE "
                       f"{row['explain_analyze_execution_s']:.3f} s)", flush=True)
+
+
+def write_plans(rows: list, args, eval_dir: Path, info: dict) -> None:
     info["load_samples"] = info.get("load_samples", []) + [load_sample("plans end")]
     out = {
         "description": "JOBlight plans/times under injected estimates (paper Table 3). time_s = mean "
@@ -524,6 +605,10 @@ def plans_markdown(out: dict) -> str:
         "|---|---|---|---|---|---|",
     ]
     for r in out["rows"]:
+        if r.get("error"):
+            lines.append(f"| {r['estimator_label']} | {r['parallel']} | failed: SQLSTATE {r.get('sqlstate') or '-'} "
+                         f"{r['error']} | | | |")
+            continue
         lines.append(f"| {r['estimator_label']} | {r['parallel']} | {r['join_order']} | "
                      f"{r['join_operators']} | {r['time_s']:.3f} | {r['explain_analyze_execution_s']:.3f} |")
     lines.append("")
@@ -627,6 +712,10 @@ def main(argv=None) -> int:
         print_fig5_summary(fig5_summary(eval_dir, tag, args.methods))
         return 0
 
+    # failed executions of THIS call (written at the end, only if there are any)
+    failures_path = eval_dir / f"evaluation_failures{tag}.csv"
+    failures_path.unlink(missing_ok=True)
+
     queries = load_queries()
     count_sql = {q: pgu.make_sql_count_star(s).rstrip().rstrip(";") for q, s in queries.items()}
     missing = [q for q in args.query_ids + args.plan_queries if q not in queries]
@@ -658,6 +747,7 @@ def main(argv=None) -> int:
             info = json.loads(info_path.read_text())
         except json.JSONDecodeError:
             info = {}
+        info.pop("failures", None)  # describes the previous call only
     if do_eval:
         if args.fresh:
             for m in args.methods:
@@ -692,10 +782,11 @@ def main(argv=None) -> int:
             info["finished"] = _dt.datetime.now().isoformat(timespec="seconds")
             info_path.write_text(json.dumps(info, indent=1, default=str))
 
+    rc = 0
     try:
         if args.check_hints:
-            info["hint_check"] = check_hints(conn, args, count_sql, {m: hints_by_method[m] for m in args.methods},
-                                             sorted(set(args.query_ids) | set(args.plan_queries)))
+            info["hint_check"], conn = check_hints(conn, args, count_sql, {m: hints_by_method[m] for m in args.methods},
+                                                   sorted(set(args.query_ids) | set(args.plan_queries)))
         if do_eval:
             conn = run_evaluation(conn, args, queries, count_sql, hints_by_method, eval_dir, tag, info)
             info["fig5_summary"] = fig5_summary(eval_dir, tag, args.methods)
@@ -703,11 +794,23 @@ def main(argv=None) -> int:
         save_info()
         if args.what in ("all", "plans"):
             run_plans(conn, args, queries, count_sql, hints_by_method, eval_dir, info)
+    except pgu.ConnectionLost as e:
+        print(f"[error] lost the connection to PostgreSQL and could not reconnect: {e}\n"
+              f"[error] the results so far are saved in {eval_dir}; run the same command again to continue",
+              flush=True)
+        rc = 1
     finally:
         save_info()
+        failures = info.get("failures", [])
+        if failures:
+            pd.DataFrame(failures, columns=FAILURES_HEADER).to_csv(failures_path, index=False)
         conn.close()
     print(f"[done] outputs in {eval_dir}")
-    return 0
+    if failures:
+        print(f"[done] {len(failures)} executions failed, see {failures_path}; run the same command again "
+              f"(reproduce.sh --resume) to retry them")
+        return rc or 3
+    return rc
 
 
 if __name__ == "__main__":

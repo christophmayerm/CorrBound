@@ -21,6 +21,8 @@ extends [LpBound](https://github.com/fdbresearch/LpBound) (SIGMOD 2025) and is b
 One script, [`reproduce.sh`](reproduce.sh), builds everything, runs all experiments of Sec. 7 of the
 paper and regenerates every figure and table. It runs in Docker or on bare metal.
 
+Changes to the package are listed in [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Contents
 
 1. [Requirements](#1-requirements)
@@ -53,8 +55,27 @@ PostgreSQL 13.14 server with pg_hint_plan (see [`docs/POSTGRES.md`](docs/POSTGRE
 
 **Network.** PyPI, GitHub (HiGHS, pg_hint_plan and kwisehash are cloned at build time),
 download.pytorch.org (CPU torch for CorrBound-s), Docker Hub for the base images, and the IMDB
-download (<https://event.cwi.nl/da/job/imdb.tgz>, 1.2 GB) unless `CORRBOUND_IMDB_DIR` points to an
-existing copy of the CSVs.
+download (`imdb.tgz`, 1.2 GB) unless `CORRBOUND_IMDB_DIR` points to an existing copy of the CSVs.
+
+**IMDB dataset.** `scripts/setup_data.sh` (called by `reproduce.sh`) downloads `imdb.tgz` of the Join
+Order Benchmark, verifies its SHA-256 and extracts it. It tries these sources in order and moves on
+to the next one if a download fails or the checksum does not match:
+
+1. <https://event.cwi.nl/da/job/imdb.tgz> (the original at CWI)
+2. <https://seafile.ifi.uzh.ch/f/adf40e809b1d413b88d8/?dl=1> (an identical copy at the University of Zurich)
+
+```text
+SHA-256 (imdb.tgz, 1,263,193,115 bytes) = 25f9d893c54f903366e0c263f88db0d429dbc2b159d4987ebc1e203242a7e988
+```
+
+The checksums of the extracted CSVs are in [`data/datasets/imdb_csv.sha256`](data/datasets/imdb_csv.sha256).
+To verify a copy of the CSVs (e.g. the one given with `CORRBOUND_IMDB_DIR`):
+
+```bash
+(cd /path/to/imdb_csv && sha256sum -c /path/to/CorrBound/data/datasets/imdb_csv.sha256)
+```
+
+`IMDB_URLS` (space-separated) replaces the list of sources.
 
 ---
 
@@ -104,6 +125,42 @@ the PostgreSQL steps as failed or skipped.
 Useful options: `--dry-run` (prints every step with its command and estimated duration), `--resume`
 (continues an interrupted run), `--skip-setup`, `--results-dir DIR`, `--threads N`, `--jobs N`;
 `./reproduce.sh --help` lists all. Every run writes a log and a per-step summary to `logs/`.
+
+### Long and unattended runs
+
+The full run takes about 3-4 h, the PostgreSQL step (Fig 5, Table 3) about 2 h of it. To keep it
+running when the terminal or SSH session is closed, start it in `tmux` (detach with Ctrl-b d, reattach
+with `tmux attach -t corrbound`) or with `nohup`:
+
+```bash
+tmux new -s corrbound                          # inside tmux (export CORRBOUND_IMDB_DIR here if used):
+docker compose run --rm corrbound ./reproduce.sh
+# or, without tmux (-T: no terminal, so no pseudo-TTY):
+mkdir -p logs && nohup docker compose run --rm -T corrbound ./reproduce.sh < /dev/null > logs/nohup_full.out 2>&1 &
+# bare metal: ./reproduce.sh in tmux, or
+mkdir -p logs && nohup ./reproduce.sh < /dev/null > logs/nohup_full.out 2>&1 &
+tail -f "$(ls -t logs/reproduce_full_*.log | head -1)"    # progress
+```
+
+The per-step summary is printed at the end of the log and written next to it (`.summary.tsv`).
+
+After an interruption or a reboot, start PostgreSQL again and continue with `--resume` (same mode and
+options as before):
+
+```bash
+docker compose up -d postgres                     # database kept in the pgdata volume, nothing is reloaded
+docker compose exec postgres pg_isready -U postgres         # wait for "accepting connections"
+docker compose run --rm corrbound ./reproduce.sh --resume   # or in tmux / with nohup as above
+```
+
+Bare metal: start the server with `pg_ctl ... start` ([`docs/POSTGRES.md`](docs/POSTGRES.md), Option B),
+set the `PG*` variables again and run `./reproduce.sh --resume`. `--resume` skips the steps that
+finished in an earlier run (markers in `logs/reproduce_state/`); the setup, build and figure/table steps
+run again (quick when done), and an interrupted step starts over, except the PostgreSQL step, which
+continues with the executions not yet recorded. A failed PostgreSQL query execution is recorded in
+`results/reproduced/evaluation_time/joblight/evaluation_failures.csv`, the step continues and is
+reported as failed, and `--resume` retries only the failed executions. Docker details:
+[`docs/DOCKER.md`](docs/DOCKER.md#long-and-unattended-runs).
 
 ---
 
@@ -252,6 +309,7 @@ results/paper/                the paper's result files, including the competitor
 results/reproduced/           written by the experiments (not in git)
 figures/, tables/             written by make_figures.py / make_tables.py
 output/                       intermediate files (statistics SQL, tensor pickles, sketches, LP exports)
+CHANGELOG.md                  changes to the package, by date
 docs/                         DOCKER.md, POSTGRES.md, OPTIMIZED_PIPELINE.md, LP_JSON_FORMAT.md, PAPER_RESULTS_MANIFEST.md
 THIRD_PARTY_NOTICES.md        licenses of third-party code and dataset sources
 ```

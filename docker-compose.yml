@@ -6,6 +6,9 @@
 #   docker compose up -d postgres                                # loads IMDB on its first start
 #   docker compose run --rm corrbound ./reproduce.sh --quick     # smoke test
 #   docker compose run --rm corrbound ./reproduce.sh             # all experiments
+# In the background (no terminal: -T), and continuing after an interruption or reboot (README):
+#   mkdir -p logs && nohup docker compose run --rm -T corrbound ./reproduce.sh < /dev/null > logs/nohup_full.out 2>&1 &
+#   docker compose up -d postgres && docker compose run --rm corrbound ./reproduce.sh --resume
 #
 # IMDB CSVs (3.7 GB): by default downloaded on first use into the named volume `imdb-csv`. To use an
 # existing copy instead, set CORRBOUND_IMDB_DIR to its ABSOLUTE path on the host, e.g.
@@ -54,7 +57,9 @@ services:
       args:
         PG_IMAGE: "${PG_IMAGE:-postgres:13.14-bookworm}"   # PostgreSQL 13.14, as in the paper
     image: corrbound-pg13
-    shm_size: 8g                        # parallel hash joins need more than Docker's 64 MB /dev/shm
+    # upper limit of /dev/shm (not a reservation): parallel hash joins with work_mem = 2GB allocate
+    # dynamic shared memory there. Override with CORRBOUND_PG_SHM_SIZE.
+    shm_size: "${CORRBOUND_PG_SHM_SIZE:-64g}"
     environment:
       POSTGRES_PASSWORD: corrbound
     ports:

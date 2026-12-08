@@ -611,6 +611,8 @@ for i in "${!S_NAME[@]}"; do
     say "<<< $name: ok ($(fmt_s "${SECS[$name]}"))"
   else
     ST[$name]="FAIL (exit $rc)"
+    # run_postgres_evaluation.py ran to the end, but some queries failed (recorded, retried by --resume)
+    [ "$name" = postgres_eval ] && [ "$rc" = 3 ] && ST[$name]="FAIL (exit 3: some queries failed, see $RESULTS_DIR/evaluation_time/joblight/evaluation_failures.csv; rerun with --resume)"
     rm -f "$STATE_DIR/$name.ok"
     say "<<< $name: FAILED with exit code $rc after $(fmt_s "${SECS[$name]}") (see the output above)"
     if [ "$STOP_ON_ERROR" = 1 ]; then say "stopping (--stop-on-error)"; exit 1; fi

@@ -5,7 +5,7 @@
 # scripts are bind-mounted at run time (see docs/POSTGRES.md):
 #
 #   docker build -t corrbound-pg13 docker/postgres
-#   docker run -d --name corrbound-pg13 --shm-size=8g -p 127.0.0.1:5433:5432 \
+#   docker run -d --name corrbound-pg13 --shm-size=64g -p 127.0.0.1:5433:5432 \
 #     -e POSTGRES_PASSWORD=corrbound \
 #     -v "$(readlink -f data/datasets/imdb)":/data/imdb:ro \
 #     -v "$PWD/data/sql_scripts/postgres":/opt/corrbound/sql:ro \

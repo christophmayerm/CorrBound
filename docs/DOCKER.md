@@ -27,7 +27,7 @@ PostgreSQL 13.14 (`postgres:13.14-bookworm`) and pg_hint_plan (`REL13_1_3_11`).
 | `/workspace` | the repository: sources, scripts, workloads, STATS/DBLP/MCV CSVs, `results/paper` | copied into the image (`.dockerignore` removes local state and build outputs) |
 | `/workspace/.venv` | Python 3.11 venv, pinned `requirements.txt`, `corrbound` installed in editable mode, torch CPU + kwisehash (CorrBound-s) | built into the image |
 | `/workspace/third_party/HiGHS`, `.../corrbound_parallel/build`, `.../LpFlow/*.so`, `.../native/libcorrnative.so` | C/C++ builds | built into the image (`scripts/build_cpp.sh`, `src/corrbound/native/build.sh`) |
-| `/data/imdb` | IMDB CSVs (JOBlight; 21 files, 3.7 GB) | named volume `imdb-csv`, filled on the first run by `scripts/setup_data.sh` (download of `https://event.cwi.nl/da/job/imdb.tgz`, 1.2 GB), **or** a bind mount of an existing copy: `CORRBOUND_IMDB_DIR=/abs/path` |
+| `/data/imdb` | IMDB CSVs (JOBlight; 21 files, 3.7 GB) | named volume `imdb-csv`, filled on the first run by `scripts/setup_data.sh` (download of `imdb.tgz`, 1.2 GB, from CWI or the copy at the University of Zurich, verified with SHA-256; see the README), **or** a bind mount of an existing copy: `CORRBOUND_IMDB_DIR=/abs/path` |
 | `/workspace/data/duckdb` | DuckDB databases (JOBlight, STATS, SM) | named volume `duckdb`, built on the first run |
 | `/workspace/output` | tensor pickles, LP JSONs, SM/sketch artifacts | bind mount `./output` |
 | `/workspace/results`, `/workspace/figures`, `/workspace/tables`, `/workspace/logs` | results, generated PDFs/PNGs and `.tex`, logs | bind mounts of the checkout (visible on the host) |
@@ -86,6 +86,28 @@ In Docker mode, `reproduce.sh` makes the CSVs that `scripts/setup_data.sh` downl
 The image has no LaTeX: `make_tables.py` writes the `.tex` tables and prints "pdflatex skipped".
 Compile `tables/preview.tex` on the host if you want the PDF.
 
+## Long and unattended runs
+
+Commands (tmux, nohup, `--resume`): [README, "Long and unattended runs"](../README.md#long-and-unattended-runs).
+Docker specifics:
+
+- `docker compose run` allocates a pseudo-TTY when a terminal is attached; under `nohup` (no terminal)
+  pass `-T`. The output of `docker compose run --rm -T ...` goes to the nohup file; `reproduce.sh` also
+  writes its log and summary to `logs/` (bind mount).
+- Stop a background run: `tmux attach -t corrbound` and Ctrl-C, or `docker ps` (the container is named
+  `<checkout-dir>-corrbound-run-<id>`) and `docker stop <container>`. The step that was running counts
+  as not finished.
+- `--rm` removes the container when it ends, and a reboot kills it. Everything `--resume` needs is
+  outside the container: `results/`, `output/` and `logs/` (including the step markers in
+  `logs/reproduce_state/`) are bind mounts of the checkout, the DuckDB databases and the IMDB CSVs are
+  in the named volumes `duckdb` and `imdb-csv`, the PostgreSQL database in `pgdata`. The venv and the
+  C/C++ builds are part of the image.
+- The `postgres` service does not start by itself after a reboot or a restart of the Docker daemon:
+  start it with `docker compose up -d postgres`. Its data is kept, IMDB is not loaded again. Check with
+  `docker compose ps` and `docker compose logs --tail 20 postgres` ("database system is ready to accept
+  connections") or `docker compose exec postgres pg_isready -U postgres`.
+- If `CORRBOUND_IMDB_DIR` is used, set it again in the new shell (or use `.env`, see above).
+
 ## Disk, memory and CPU
 
 | item | size |
@@ -97,8 +119,14 @@ Compile `tables/preview.tex` on the host if you want the PDF.
 
 Plan for roughly 45 GB in total (images, volumes and outputs). `--quick` needs < 2 GB RAM; the full run
 needs about 10 GB for the `corrbound` service, plus at least 16 GB for PostgreSQL (`shared_buffers =
-4GB`, `work_mem = 2GB`, `shm_size: 8g`). Docker Desktop's default memory limit is too small; raise it
+4GB`, `work_mem = 2GB`). Docker Desktop's default memory limit is too small; raise it
 in the settings.
+
+The `postgres` service sets `shm_size: 64g`, the upper limit of its `/dev/shm`, where parallel hash
+joins allocate dynamic shared memory. It is not reserved; memory is only used while a query needs it.
+To change it, set `CORRBOUND_PG_SHM_SIZE` (environment or `.env`), e.g.
+`CORRBOUND_PG_SHM_SIZE=32g docker compose up -d postgres`; for an existing container this recreates it,
+and the `pgdata` volume keeps the database.
 
 CPU: the LP timing runner uses OpenMP threads (`--threads N` to change). Absolute times depend on the
 machine.
