@@ -142,7 +142,8 @@ Notes:
   64 MB default makes them fail with "could not resize shared memory segment". The value is an
   upper limit of `/dev/shm`, not a reservation: memory is only used while a query needs it.
 * Resources: about 20 GB in the data volume (`imdb` and `imdblight`, with indexes). At least
-  16 GB RAM is recommended (4 GB shared buffers, 2 GB `work_mem` per hash/sort node).
+  16 GB RAM for the server is recommended (4 GB shared buffers, plus up to about 9 GB of shared memory for
+  parallel hash joins with `work_mem = 2GB`).
   `CORRBOUND_CREATE_IMDBLIGHT=0` skips `imdblight`; then use `PGDATABASE=imdb`.
 * The client can also run in another container. Put it on the same Docker network and set
   `PGHOST=corrbound-pg13 PGPORT=5432`.

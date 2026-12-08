@@ -15,6 +15,8 @@ Changes requested in the artifact evaluation.
   `results/reproduced/evaluation_time/joblight/evaluation_failures.csv` (estimator, query, run, phase,
   SQLSTATE, error message), and the run continues with the next execution. Table 3 is produced even
   if executions of Fig 5 failed, and a failed Table 3 row is marked as failed.
+- `README.md`: the memory requirement is now 32 GB (4 GB shared buffers and up to about 9 GB of shared
+  memory for parallel hash joins in PostgreSQL, about 10 GB for the other experiments).
 - After a lost connection (server restart or crash) the script reconnects, retrying for up to 5 minutes.
 - If executions failed, the step ends with exit code 3 and `reproduce.sh` reports it as failed, with
   the path of the failures file. `./reproduce.sh --resume` then retries only the failed executions.

@@ -36,8 +36,9 @@ Changes to the package are listed in [`CHANGELOG.md`](CHANGELOG.md).
 ## 1. Requirements
 
 **Hardware.** The paper's experiments ran on an Intel Xeon Silver 4214 (48 hardware threads) with
-193 GB of memory under Debian Linux. The package needs an x86-64 CPU with AVX2, at least 16 GB of
-memory (PostgreSQL is configured with 4 GB shared buffers and 2 GB work memory) and about 30 GB of
+193 GB of memory under Debian Linux. The package needs an x86-64 CPU with AVX2, at least 32 GB of
+memory (the PostgreSQL experiment uses 4 GB of shared buffers and up to about 9 GB of shared memory for
+parallel hash joins; the other experiments use about 10 GB) and about 30 GB of
 free disk space (about 45 GB with Docker). Timings depend on the machine; a machine like the paper's gives comparable times.
 
 **Software.** The package uses the versions of the paper:
